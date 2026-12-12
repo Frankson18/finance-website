@@ -26,16 +26,6 @@ export function formatSignedBRL(value: number): string {
   return `${prefix}${brl.format(Math.abs(value))}`;
 }
 
-export function parseAmount(input: string): number {
-  if (!input) return 0;
-  const cleaned = input
-    .replace(/[^\d,.-]/g, "")
-    .replace(/\./g, "")
-    .replace(",", ".");
-  const n = Number.parseFloat(cleaned);
-  return Number.isFinite(n) ? n : 0;
-}
-
 export function formatNumberInput(value: number): string {
   return (value ?? 0).toLocaleString("pt-BR", {
     minimumFractionDigits: 2,

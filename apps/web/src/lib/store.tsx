@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -15,8 +16,8 @@ import {
   Settings,
   Tag,
   Transaction,
-} from "@fluxo/shared";
-import { api } from "./api";
+} from "@stash/shared";
+import { ApiError, api } from "./api";
 import { useAuth } from "./auth";
 import { makeId, seedState } from "./seed";
 
@@ -28,6 +29,14 @@ const EMPTY: AppState = {
   settings: { openingBalance: 0, projectionMonths: 12, horizonMonths: 12 },
 };
 
+/** `null` limpa a referência no servidor (undefined seria omitido no JSON). */
+export type TransactionPatch = Partial<
+  Omit<Transaction, "cardId" | "goalId">
+> & {
+  cardId?: string | null;
+  goalId?: string | null;
+};
+
 interface StoreValue {
   ready: boolean;
   state: AppState;
@@ -36,7 +45,7 @@ interface StoreValue {
   addTransactions: (
     inputs: Omit<Transaction, "id" | "createdAt">[],
   ) => Transaction[];
-  updateTransaction: (id: string, patch: Partial<Transaction>) => void;
+  updateTransaction: (id: string, patch: TransactionPatch) => void;
   deleteTransaction: (id: string) => void;
   addCard: (input: Omit<Card, "id">) => Card;
   updateCard: (id: string, patch: Partial<Card>) => void;
@@ -48,8 +57,8 @@ interface StoreValue {
   updateGoal: (id: string, patch: Partial<Goal>) => void;
   deleteGoal: (id: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
-  reset: () => void;
-  importState: (next: AppState) => void;
+  reset: () => Promise<void>;
+  importState: (next: AppState) => Promise<void>;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -59,6 +68,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(EMPTY);
   const [ready, setReady] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  // Espelho do estado atual: permite tirar um snapshot antes de cada
+  // atualização otimista e restaurá-lo se o servidor recusar.
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
     if (!authReady) return;
@@ -85,33 +99,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user, authReady]);
 
-  const fire = useCallback((path: string, method: string, body?: unknown) => {
-    const run = (attempt: number) => {
-      api(path, { method, body }).catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : "erro";
-        if (message === "unauthorized") return;
-        if (message === "network" && attempt < 3) {
-          window.setTimeout(() => run(attempt + 1), 1200);
-          return;
-        }
-        console.error("[fluxo] api error", path, message);
-        setSyncError(
-          "Não foi possível salvar — tentaremos de novo ao recarregar.",
-        );
-        window.setTimeout(() => setSyncError(null), 5000);
-      });
-    };
-    run(0);
+  const showSyncError = useCallback((message: string) => {
+    setSyncError(message);
+    window.setTimeout(() => setSyncError(null), 8000);
   }, []);
+
+  /**
+   * Envia a mutação e desfaz a atualização otimista se ela falhar.
+   * Sem retry automático: repetir um POST poderia duplicar lançamentos.
+   */
+  const fire = useCallback(
+    (path: string, method: string, body: unknown, snapshot: AppState) => {
+      api(path, { method, body }).catch((err: unknown) => {
+        const code = err instanceof ApiError ? err.code : "";
+        if (code === "unauthorized") return;
+        setState(snapshot);
+        showSyncError(
+          code === "network"
+            ? "Sem conexão — a alteração foi desfeita."
+            : "Não foi possível salvar — a alteração foi desfeita.",
+        );
+      });
+    },
+    [showSyncError],
+  );
+
+  const commit = useCallback(
+    (next: AppState, path: string, method: string, body: unknown) => {
+      const snapshot = stateRef.current;
+      setState(next);
+      fire(path, method, body, snapshot);
+    },
+    [fire],
+  );
 
   const addTransaction = useCallback<StoreValue["addTransaction"]>(
     (input) => {
-      const tx: Transaction = { ...input, id: makeId("tx"), createdAt: Date.now() };
-      setState((s) => ({ ...s, transactions: [tx, ...s.transactions] }));
-      fire("/api/transactions", "POST", tx);
+      const tx: Transaction = {
+        ...input,
+        id: makeId("tx"),
+        createdAt: Date.now(),
+      };
+      const current = stateRef.current;
+      commit(
+        { ...current, transactions: [tx, ...current.transactions] },
+        "/api/transactions",
+        "POST",
+        tx,
+      );
       return tx;
     },
-    [fire],
+    [commit],
   );
 
   const addTransactions = useCallback<StoreValue["addTransactions"]>(
@@ -121,163 +159,243 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         id: makeId("tx"),
         createdAt: Date.now(),
       }));
-      setState((s) => ({ ...s, transactions: [...txs, ...s.transactions] }));
-      fire("/api/transactions/bulk", "POST", { items: txs });
+      const current = stateRef.current;
+      commit(
+        { ...current, transactions: [...txs, ...current.transactions] },
+        "/api/transactions/bulk",
+        "POST",
+        { items: txs },
+      );
       return txs;
     },
-    [fire],
+    [commit],
   );
 
   const updateTransaction = useCallback<StoreValue["updateTransaction"]>(
     (id, patch) => {
-      setState((s) => ({
-        ...s,
-        transactions: s.transactions.map((t) =>
-          t.id === id ? { ...t, ...patch } : t,
-        ),
-      }));
-      fire(`/api/transactions/${id}`, "PATCH", patch);
+      const current = stateRef.current;
+      const next: AppState = {
+        ...current,
+        transactions: current.transactions.map((t) => {
+          if (t.id !== id) return t;
+          return {
+            ...t,
+            ...patch,
+            cardId: "cardId" in patch ? (patch.cardId ?? undefined) : t.cardId,
+            goalId: "goalId" in patch ? (patch.goalId ?? undefined) : t.goalId,
+          };
+        }),
+      };
+      commit(next, `/api/transactions/${id}`, "PATCH", patch);
     },
-    [fire],
+    [commit],
   );
 
   const deleteTransaction = useCallback<StoreValue["deleteTransaction"]>(
     (id) => {
-      setState((s) => ({
-        ...s,
-        transactions: s.transactions.filter((t) => t.id !== id),
-      }));
-      fire(`/api/transactions/${id}`, "DELETE");
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          transactions: current.transactions.filter((t) => t.id !== id),
+        },
+        `/api/transactions/${id}`,
+        "DELETE",
+        undefined,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const addCard = useCallback<StoreValue["addCard"]>(
     (input) => {
       const card: Card = { ...input, id: makeId("card") };
-      setState((s) => ({ ...s, cards: [...s.cards, card] }));
-      fire("/api/cards", "POST", card);
+      const current = stateRef.current;
+      commit(
+        { ...current, cards: [...current.cards, card] },
+        "/api/cards",
+        "POST",
+        card,
+      );
       return card;
     },
-    [fire],
+    [commit],
   );
 
   const updateCard = useCallback<StoreValue["updateCard"]>(
     (id, patch) => {
-      setState((s) => ({
-        ...s,
-        cards: s.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-      }));
-      fire(`/api/cards/${id}`, "PATCH", patch);
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          cards: current.cards.map((c) =>
+            c.id === id ? { ...c, ...patch } : c,
+          ),
+        },
+        `/api/cards/${id}`,
+        "PATCH",
+        patch,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const deleteCard = useCallback<StoreValue["deleteCard"]>(
     (id) => {
-      setState((s) => ({
-        ...s,
-        cards: s.cards.filter((c) => c.id !== id),
-        transactions: s.transactions.map((t) =>
-          t.cardId === id ? { ...t, cardId: undefined } : t,
-        ),
-      }));
-      fire(`/api/cards/${id}`, "DELETE");
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          cards: current.cards.filter((c) => c.id !== id),
+          transactions: current.transactions.map((t) =>
+            t.cardId === id ? { ...t, cardId: undefined } : t,
+          ),
+        },
+        `/api/cards/${id}`,
+        "DELETE",
+        undefined,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const addTag = useCallback<StoreValue["addTag"]>(
     (name, color) => {
       const tag: Tag = { id: makeId("tag"), name: name.trim(), color };
-      setState((s) => ({ ...s, tags: [...s.tags, tag] }));
-      fire("/api/tags", "POST", tag);
+      const current = stateRef.current;
+      commit(
+        { ...current, tags: [...current.tags, tag] },
+        "/api/tags",
+        "POST",
+        tag,
+      );
       return tag;
     },
-    [fire],
+    [commit],
   );
 
   const updateTag = useCallback<StoreValue["updateTag"]>(
     (id, patch) => {
-      setState((s) => ({
-        ...s,
-        tags: s.tags.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-      }));
-      fire(`/api/tags/${id}`, "PATCH", patch);
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          tags: current.tags.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        },
+        `/api/tags/${id}`,
+        "PATCH",
+        patch,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const deleteTag = useCallback<StoreValue["deleteTag"]>(
     (id) => {
-      setState((s) => ({
-        ...s,
-        tags: s.tags.filter((t) => t.id !== id),
-        transactions: s.transactions.map((t) => ({
-          ...t,
-          tags: t.tags.filter((tagId) => tagId !== id),
-        })),
-      }));
-      fire(`/api/tags/${id}`, "DELETE");
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          tags: current.tags.filter((t) => t.id !== id),
+          transactions: current.transactions.map((t) => ({
+            ...t,
+            tags: t.tags.filter((tagId) => tagId !== id),
+          })),
+        },
+        `/api/tags/${id}`,
+        "DELETE",
+        undefined,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const addGoal = useCallback<StoreValue["addGoal"]>(
     (input) => {
-      const goal: Goal = { ...input, id: makeId("goal"), createdAt: Date.now() };
-      setState((s) => ({ ...s, goals: [...s.goals, goal] }));
-      fire("/api/goals", "POST", goal);
+      const goal: Goal = {
+        ...input,
+        id: makeId("goal"),
+        createdAt: Date.now(),
+      };
+      const current = stateRef.current;
+      commit(
+        { ...current, goals: [...current.goals, goal] },
+        "/api/goals",
+        "POST",
+        goal,
+      );
       return goal;
     },
-    [fire],
+    [commit],
   );
 
   const updateGoal = useCallback<StoreValue["updateGoal"]>(
     (id, patch) => {
-      setState((s) => ({
-        ...s,
-        goals: s.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-      }));
-      fire(`/api/goals/${id}`, "PATCH", patch);
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          goals: current.goals.map((g) =>
+            g.id === id ? { ...g, ...patch } : g,
+          ),
+        },
+        `/api/goals/${id}`,
+        "PATCH",
+        patch,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const deleteGoal = useCallback<StoreValue["deleteGoal"]>(
     (id) => {
-      setState((s) => ({
-        ...s,
-        goals: s.goals.filter((g) => g.id !== id),
-        transactions: s.transactions.map((t) =>
-          t.goalId === id ? { ...t, goalId: undefined } : t,
-        ),
-      }));
-      fire(`/api/goals/${id}`, "DELETE");
+      const current = stateRef.current;
+      commit(
+        {
+          ...current,
+          goals: current.goals.filter((g) => g.id !== id),
+          transactions: current.transactions.map((t) =>
+            t.goalId === id ? { ...t, goalId: undefined } : t,
+          ),
+        },
+        `/api/goals/${id}`,
+        "DELETE",
+        undefined,
+      );
     },
-    [fire],
+    [commit],
   );
 
   const updateSettings = useCallback<StoreValue["updateSettings"]>(
     (patch) => {
-      setState((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
-      fire("/api/settings", "PATCH", patch);
+      const current = stateRef.current;
+      commit(
+        { ...current, settings: { ...current.settings, ...patch } },
+        "/api/settings",
+        "PATCH",
+        patch,
+      );
     },
-    [fire],
+    [commit],
   );
 
-  const importState = useCallback<StoreValue["importState"]>(
-    (next) => {
-      setState(next);
-      void api<AppState>("/api/import", { method: "PUT", body: next })
-        .then((data) => setState(data))
-        .catch((err) => console.error("[fluxo] import error", err));
-    },
-    [],
-  );
+  const importState = useCallback<StoreValue["importState"]>(async (next) => {
+    const snapshot = stateRef.current;
+    setState(next);
+    try {
+      const data = await api<AppState>("/api/import", {
+        method: "PUT",
+        body: next,
+      });
+      setState(data);
+    } catch (err) {
+      setState(snapshot);
+      throw err;
+    }
+  }, []);
 
-  const reset = useCallback(() => {
-    importState(seedState());
+  const reset = useCallback(async () => {
+    await importState(seedState());
   }, [importState]);
 
   const value = useMemo<StoreValue>(

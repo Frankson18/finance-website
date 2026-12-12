@@ -91,29 +91,77 @@ export interface PublicUser {
   email: string;
   name: string | null;
   hasPassword: boolean;
+  emailVerified: boolean;
 }
 
-export interface AuthResponse {
-  token: string;
-  user: PublicUser;
-}
+/* ------------------------------------------------------------------ *
+ * Cookies
+ * Em produção usamos o prefixo `__Host-` (força Secure + Path=/ +
+ * sem Domain), o que impede que um subdomínio comprometido
+ * sobrescreva o cookie de sessão ("cookie tossing").
+ * ------------------------------------------------------------------ */
+const isProd = process.env.NODE_ENV === "production";
+
+export const AUTH_COOKIE = isProd ? "__Host-stash_token" : "stash_token";
+export const CSRF_COOKIE = isProd ? "__Host-stash_csrf" : "stash_csrf";
+
+/* ------------------------------------------------------------------ *
+ * Limites
+ * ------------------------------------------------------------------ */
+export const MAX_MONEY = 1_000_000_000; // R$ 1 bilhão
+export const MAX_IMPORT_TRANSACTIONS = 20_000;
+export const MAX_IMPORT_CARDS = 500;
+export const MAX_IMPORT_TAGS = 500;
+export const MAX_IMPORT_GOALS = 200;
+export const MAX_BULK_ITEMS = 500;
+
+/** Número de dinheiro: finito, com limite e no máximo 2 casas decimais. */
+export const moneySchema = z
+  .number()
+  .finite("Valor inválido")
+  .min(-MAX_MONEY, "Valor muito baixo")
+  .max(MAX_MONEY, "Valor muito alto")
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, {
+    message: "Use no máximo 2 casas decimais",
+  });
+
+export const positiveMoneySchema = moneySchema.refine((v) => v > 0, {
+  message: "O valor deve ser maior que zero",
+});
+
+export const nonNegativeMoneySchema = moneySchema.refine((v) => v >= 0, {
+  message: "O valor não pode ser negativo",
+});
+
+const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  }, "Data inválida");
+
+const idSchema = z.string().min(1).max(64);
 
 export const bucketSchema = z.enum(BUCKETS);
 
 export const transactionInputSchema = z.object({
   id: z.string().optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: isoDateSchema,
   bucket: bucketSchema,
-  amount: z.number().positive(),
+  amount: positiveMoneySchema,
   title: z.string().min(1).max(120),
   description: z.string().max(500).optional().default(""),
-  tags: z.array(z.string()).default([]),
-  cardId: z.string().nullish(),
-  goalId: z.string().nullish(),
-  seriesId: z.string().nullish(),
+  tags: z.array(z.string().min(1).max(64)).max(20).default([]),
+  cardId: z.string().max(64).nullish(),
+  goalId: z.string().max(64).nullish(),
+  seriesId: z.string().max(64).nullish(),
   seriesKind: z.enum(["installment", "recurring"]).nullish(),
-  seriesIndex: z.number().int().nullish(),
-  seriesTotal: z.number().int().nullish(),
+  seriesIndex: z.number().int().min(1).max(1000).nullish(),
+  seriesTotal: z.number().int().min(1).max(1000).nullish(),
 });
 export type TransactionInput = z.infer<typeof transactionInputSchema>;
 
@@ -121,7 +169,7 @@ export const cardInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1).max(80),
   brand: z.string().min(1).max(40),
-  limit: z.number().nonnegative(),
+  limit: nonNegativeMoneySchema,
   closingDay: z.number().int().min(1).max(31),
   dueDay: z.number().int().min(1).max(31),
   color: z.string().min(1).max(40),
@@ -138,23 +186,57 @@ export type TagInput = z.infer<typeof tagInputSchema>;
 export const goalInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1).max(80),
-  target: z.number().positive(),
+  target: positiveMoneySchema,
   color: z.string().min(1).max(40),
 });
 export type GoalInput = z.infer<typeof goalInputSchema>;
 
 export const settingsInputSchema = z.object({
-  openingBalance: z.number(),
+  openingBalance: moneySchema,
   projectionMonths: z.number().int().min(1).max(60),
   horizonMonths: z.number().int().min(1).max(60),
 });
 export type SettingsInput = z.infer<typeof settingsInputSchema>;
 
+/* ------------------------------------------------------------------ *
+ * Importação / exportação
+ * ------------------------------------------------------------------ */
+export const importTransactionSchema = transactionInputSchema.extend({
+  id: idSchema,
+});
+
+export const importCardSchema = cardInputSchema.extend({ id: idSchema });
+export const importTagSchema = tagInputSchema.extend({ id: idSchema });
+export const importGoalSchema = goalInputSchema.extend({ id: idSchema });
+
+export const appStateSchema = z.object({
+  transactions: z
+    .array(importTransactionSchema)
+    .max(MAX_IMPORT_TRANSACTIONS)
+    .default([]),
+  cards: z.array(importCardSchema).max(MAX_IMPORT_CARDS).default([]),
+  tags: z.array(importTagSchema).max(MAX_IMPORT_TAGS).default([]),
+  goals: z.array(importGoalSchema).max(MAX_IMPORT_GOALS).default([]),
+  settings: settingsInputSchema.partial().optional(),
+});
+export type AppStateInput = z.infer<typeof appStateSchema>;
+
+export const bulkTransactionsSchema = z.object({
+  items: z
+    .array(transactionInputSchema)
+    .min(1, "Envie ao menos um lançamento")
+    .max(MAX_BULK_ITEMS, "Muitos lançamentos de uma vez"),
+});
+
+/* ------------------------------------------------------------------ *
+ * Autenticação
+ * ------------------------------------------------------------------ */
 export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
   .min(1, "Informe o e-mail")
+  .max(254, "E-mail muito longo")
   .email("E-mail inválido");
 
 export const passwordSchema = z
@@ -194,6 +276,29 @@ export const loginSchema = z.object({
 export const setPasswordSchema = z.object({
   currentPassword: z.string().max(100).optional(),
   password: passwordSchema,
+});
+
+/** Token opaco enviado por e-mail (base64url de 32 bytes). */
+export const tokenSchema = z
+  .string()
+  .min(32, "Token inválido")
+  .max(200, "Token inválido")
+  .regex(/^[A-Za-z0-9_-]+$/, "Token inválido");
+
+export const verifyEmailSchema = z.object({ token: tokenSchema });
+
+export const resendVerificationSchema = z.object({ email: emailSchema });
+
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+
+export const resetPasswordSchema = z.object({
+  token: tokenSchema,
+  password: passwordSchema,
+});
+
+export const deleteAccountSchema = z.object({
+  confirmEmail: emailSchema,
+  password: z.string().max(100).optional(),
 });
 
 export const DEFAULT_SETTINGS: Settings = {

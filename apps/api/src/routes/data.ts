@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
+import crypto from "node:crypto";
 import {
   AppState,
   Card,
@@ -8,22 +9,45 @@ import {
   Settings,
   Tag,
   Transaction,
+  appStateSchema,
+  bulkTransactionsSchema,
   cardInputSchema,
   goalInputSchema,
   settingsInputSchema,
   tagInputSchema,
   transactionInputSchema,
-} from "@fluxo/shared";
+} from "@stash/shared";
 import { decryptField, encryptField } from "../crypto.js";
 import { runAsUser } from "../rls.js";
 
 type Tx = Prisma.TransactionClient;
+type TransactionInput = Prisma.TransactionUncheckedCreateInput;
+
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+
+function num(value: Prisma.Decimal | number | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  return typeof value === "number" ? value : value.toNumber();
+}
+
+/** AAD amarra o ciphertext ao usuário e ao campo (impede troca entre linhas). */
+function encTx(
+  userId: string,
+  title: string,
+  description: string | null | undefined,
+) {
+  return {
+    title: encryptField(title, `${userId}:title`),
+    description: encryptField(description ?? "", `${userId}:description`),
+  };
+}
 
 function serializeTx(t: {
   id: string;
+  userId: string;
   date: string;
   bucket: string;
-  amount: number;
+  amount: Prisma.Decimal | number;
   title: string;
   description: string;
   tags: string[];
@@ -39,9 +63,9 @@ function serializeTx(t: {
     id: t.id,
     date: t.date,
     bucket: t.bucket as Transaction["bucket"],
-    amount: t.amount,
-    title: decryptField(t.title),
-    description: decryptField(t.description),
+    amount: num(t.amount),
+    title: decryptField(t.title, `${t.userId}:title`),
+    description: decryptField(t.description, `${t.userId}:description`),
     tags: t.tags,
     cardId: t.cardId ?? undefined,
     goalId: t.goalId ?? undefined,
@@ -57,7 +81,7 @@ function serializeCard(c: {
   id: string;
   name: string;
   brand: string;
-  limitAmount: number;
+  limitAmount: Prisma.Decimal | number;
   closingDay: number;
   dueDay: number;
   color: string;
@@ -66,7 +90,7 @@ function serializeCard(c: {
     id: c.id,
     name: c.name,
     brand: c.brand,
-    limit: c.limitAmount,
+    limit: num(c.limitAmount),
     closingDay: c.closingDay,
     dueDay: c.dueDay,
     color: c.color,
@@ -80,14 +104,14 @@ function serializeTag(t: { id: string; name: string; color: string }): Tag {
 function serializeGoal(g: {
   id: string;
   name: string;
-  target: number;
+  target: Prisma.Decimal | number;
   color: string;
   createdAt: Date;
 }): Goal {
   return {
     id: g.id,
     name: g.name,
-    target: g.target,
+    target: num(g.target),
     color: g.color,
     createdAt: g.createdAt.getTime(),
   };
@@ -95,14 +119,14 @@ function serializeGoal(g: {
 
 function serializeSettings(
   s: {
-    openingBalance: number;
+    openingBalance: Prisma.Decimal | number;
     projectionMonths: number;
     horizonMonths: number;
   } | null,
 ): Settings {
   if (!s) return DEFAULT_SETTINGS;
   return {
-    openingBalance: s.openingBalance,
+    openingBalance: num(s.openingBalance),
     projectionMonths: s.projectionMonths,
     horizonMonths: s.horizonMonths,
   };
@@ -128,10 +152,54 @@ async function loadState(tx: Tx, userId: string): Promise<AppState> {
   };
 }
 
-const encTx = (title: string, description: string | null | undefined) => ({
-  title: encryptField(title),
-  description: encryptField(description ?? ""),
-});
+/**
+ * Confere se cardId/goalId pertencem ao usuário. A RLS já filtraria a leitura,
+ * mas validar aqui devolve 400 em vez de deixar a FK estourar (500).
+ */
+async function assertReferences(
+  tx: Tx,
+  userId: string,
+  cardId: string | null | undefined,
+  goalId: string | null | undefined,
+) {
+  if (cardId) {
+    const card = await tx.card.findFirst({
+      where: { id: cardId, userId },
+      select: { id: true },
+    });
+    if (!card) return "invalid_card";
+  }
+  if (goalId) {
+    const goal = await tx.goal.findFirst({
+      where: { id: goalId, userId },
+      select: { id: true },
+    });
+    if (!goal) return "invalid_goal";
+  }
+  return null;
+}
+
+/** Cria um lançamento; se o id enviado pelo cliente colidir, gera outro. */
+async function createTransaction(tx: Tx, data: TransactionInput) {
+  const base = {
+    ...data,
+    ...encTx(data.userId, data.title ?? "", data.description ?? ""),
+    cardId: data.cardId ?? null,
+    goalId: data.goalId ?? null,
+    seriesId: data.seriesId ?? null,
+    seriesKind: data.seriesKind ?? null,
+    seriesIndex: data.seriesIndex ?? null,
+    seriesTotal: data.seriesTotal ?? null,
+  };
+  try {
+    return await tx.transaction.create({ data: base });
+  } catch (err) {
+    if ((err as { code?: string }).code !== "P2002") throw err;
+    return tx.transaction.create({
+      data: { ...base, id: crypto.randomUUID() },
+    });
+  }
+}
 
 export async function dataRoutes(app: FastifyInstance) {
   app.addHook("preHandler", app.authenticate);
@@ -149,47 +217,33 @@ export async function dataRoutes(app: FastifyInstance) {
         .send({ error: "invalid", issues: parsed.error.issues });
     }
     const userId = request.user.sub;
-    const t = await runAsUser(userId, (tx) =>
-      tx.transaction.create({
-        data: {
-          ...parsed.data,
-          ...encTx(parsed.data.title, parsed.data.description),
-          userId,
-          cardId: parsed.data.cardId ?? null,
-          goalId: parsed.data.goalId ?? null,
-          seriesId: parsed.data.seriesId ?? null,
-          seriesKind: parsed.data.seriesKind ?? null,
-          seriesIndex: parsed.data.seriesIndex ?? null,
-          seriesTotal: parsed.data.seriesTotal ?? null,
-        },
-      }),
-    );
+    const t = await runAsUser(userId, async (tx) => {
+      const invalid = await assertReferences(
+        tx,
+        userId,
+        parsed.data.cardId,
+        parsed.data.goalId,
+      );
+      if (invalid) return invalid;
+      return createTransaction(tx, { ...parsed.data, userId });
+    });
+    if (typeof t === "string") return reply.code(400).send({ error: t });
     return reply.send(serializeTx(t));
   });
 
   app.post("/transactions/bulk", async (request, reply) => {
-    const body = request.body as { items?: unknown };
-    const items = Array.isArray(body?.items) ? body.items : [];
-    const parsedItems = items.map((i) => transactionInputSchema.parse(i));
+    const parsed = bulkTransactionsSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: "invalid", issues: parsed.error.issues });
+    }
     const userId = request.user.sub;
+
     const created = await runAsUser(userId, async (tx) => {
       const results = [];
-      for (const data of parsedItems) {
-        results.push(
-          await tx.transaction.create({
-            data: {
-              ...data,
-              ...encTx(data.title, data.description),
-              userId,
-              cardId: data.cardId ?? null,
-              goalId: data.goalId ?? null,
-              seriesId: data.seriesId ?? null,
-              seriesKind: data.seriesKind ?? null,
-              seriesIndex: data.seriesIndex ?? null,
-              seriesTotal: data.seriesTotal ?? null,
-            },
-          }),
-        );
+      for (const data of parsed.data.items) {
+        results.push(await createTransaction(tx, { ...data, userId }));
       }
       return results;
     });
@@ -206,6 +260,7 @@ export async function dataRoutes(app: FastifyInstance) {
     }
     const userId = request.user.sub;
     const {
+      id: _ignoredId,
       tags,
       cardId,
       goalId,
@@ -217,10 +272,15 @@ export async function dataRoutes(app: FastifyInstance) {
       description,
       ...rest
     } = parsed.data;
+    void _ignoredId;
+
     const data: Record<string, unknown> = { ...rest };
-    if (title !== undefined) data.title = encryptField(title);
-    if (description !== undefined)
-      data.description = encryptField(description ?? "");
+    if (title !== undefined) {
+      data.title = encryptField(title, `${userId}:title`);
+    }
+    if (description !== undefined) {
+      data.description = encryptField(description ?? "", `${userId}:description`);
+    }
     if (tags !== undefined) data.tags = tags;
     if (cardId !== undefined) data.cardId = cardId ?? null;
     if (goalId !== undefined) data.goalId = goalId ?? null;
@@ -229,12 +289,15 @@ export async function dataRoutes(app: FastifyInstance) {
     if (seriesIndex !== undefined) data.seriesIndex = seriesIndex ?? null;
     if (seriesTotal !== undefined) data.seriesTotal = seriesTotal ?? null;
 
-    const t = await runAsUser(userId, async (tx) => {
+    const result = await runAsUser(userId, async (tx) => {
+      const invalid = await assertReferences(tx, userId, cardId, goalId);
+      if (invalid) return invalid;
       await tx.transaction.updateMany({ where: { id, userId }, data });
       return tx.transaction.findFirst({ where: { id, userId } });
     });
-    if (!t) return reply.code(404).send({ error: "not_found" });
-    return reply.send(serializeTx(t));
+    if (typeof result === "string") return reply.code(400).send({ error: result });
+    if (!result) return reply.code(404).send({ error: "not_found" });
+    return reply.send(serializeTx(result));
   });
 
   app.delete("/transactions/:id", async (request, reply) => {
@@ -253,10 +316,12 @@ export async function dataRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "invalid", issues: parsed.error.issues });
     }
-    const { limit, ...rest } = parsed.data;
+    const { id, limit, ...rest } = parsed.data;
     const userId = request.user.sub;
     const card = await runAsUser(userId, (tx) =>
-      tx.card.create({ data: { ...rest, limitAmount: limit, userId } }),
+      tx.card.create({
+        data: { ...rest, limitAmount: limit, userId, ...(id ? { id } : {}) },
+      }),
     );
     return reply.send(serializeCard(card));
   });
@@ -269,7 +334,8 @@ export async function dataRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "invalid", issues: parsed.error.issues });
     }
-    const { limit, ...rest } = parsed.data;
+    const { id: _ignoredId, limit, ...rest } = parsed.data;
+    void _ignoredId;
     const data: Record<string, unknown> = { ...rest };
     if (limit !== undefined) data.limitAmount = limit;
     const userId = request.user.sub;
@@ -301,9 +367,10 @@ export async function dataRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "invalid", issues: parsed.error.issues });
     }
+    const { id, ...rest } = parsed.data;
     const userId = request.user.sub;
     const tag = await runAsUser(userId, (tx) =>
-      tx.tag.create({ data: { ...parsed.data, userId } }),
+      tx.tag.create({ data: { ...rest, userId, ...(id ? { id } : {}) } }),
     );
     return reply.send(serializeTag(tag));
   });
@@ -316,9 +383,11 @@ export async function dataRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "invalid", issues: parsed.error.issues });
     }
+    const { id: _ignoredId, ...rest } = parsed.data;
+    void _ignoredId;
     const userId = request.user.sub;
     const tag = await runAsUser(userId, async (tx) => {
-      await tx.tag.updateMany({ where: { id, userId }, data: parsed.data });
+      await tx.tag.updateMany({ where: { id, userId }, data: rest });
       return tx.tag.findFirst({ where: { id, userId } });
     });
     if (!tag) return reply.code(404).send({ error: "not_found" });
@@ -329,15 +398,12 @@ export async function dataRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const userId = request.user.sub;
     await runAsUser(userId, async (tx) => {
-      const affected = await tx.transaction.findMany({
-        where: { userId, tags: { has: id } },
-      });
-      for (const t of affected) {
-        await tx.transaction.update({
-          where: { id: t.id },
-          data: { tags: t.tags.filter((tagId) => tagId !== id) },
-        });
-      }
+      // Uma única instrução no lugar de N updates (antes era N+1).
+      await tx.$executeRaw`
+        UPDATE "Transaction"
+        SET "tags" = array_remove("tags", ${id})
+        WHERE "userId" = ${userId} AND ${id} = ANY("tags")
+      `;
       await tx.tag.deleteMany({ where: { id, userId } });
     });
     return reply.send({ ok: true });
@@ -350,9 +416,10 @@ export async function dataRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "invalid", issues: parsed.error.issues });
     }
+    const { id, ...rest } = parsed.data;
     const userId = request.user.sub;
     const goal = await runAsUser(userId, (tx) =>
-      tx.goal.create({ data: { ...parsed.data, userId } }),
+      tx.goal.create({ data: { ...rest, userId, ...(id ? { id } : {}) } }),
     );
     return reply.send(serializeGoal(goal));
   });
@@ -365,9 +432,11 @@ export async function dataRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "invalid", issues: parsed.error.issues });
     }
+    const { id: _ignoredId, ...rest } = parsed.data;
+    void _ignoredId;
     const userId = request.user.sub;
     const goal = await runAsUser(userId, async (tx) => {
-      await tx.goal.updateMany({ where: { id, userId }, data: parsed.data });
+      await tx.goal.updateMany({ where: { id, userId }, data: rest });
       return tx.goal.findFirst({ where: { id, userId } });
     });
     if (!goal) return reply.code(404).send({ error: "not_found" });
@@ -410,80 +479,124 @@ export async function dataRoutes(app: FastifyInstance) {
     return reply.send(serializeSettings(settings));
   });
 
-  app.put("/import", async (request, reply) => {
-    const body = request.body as Partial<AppState>;
-    const userId = request.user.sub;
-    const state = await runAsUser(userId, async (tx) => {
-      await tx.transaction.deleteMany({ where: { userId } });
-      await tx.card.deleteMany({ where: { userId } });
-      await tx.tag.deleteMany({ where: { userId } });
-      await tx.goal.deleteMany({ where: { userId } });
+  /**
+   * Substitui todo o estado do usuário. Todo o payload passa por validação
+   * (Zod) e os campos são copiados explicitamente — nada de espalhar o corpo
+   * da requisição direto no Prisma (mass assignment).
+   */
+  app.put(
+    "/import",
+    { bodyLimit: MAX_IMPORT_BYTES },
+    async (request, reply) => {
+      const parsed = appStateSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: "invalid_import",
+          issues: parsed.error.issues.slice(0, 20),
+        });
+      }
+      const payload = parsed.data;
+      const userId = request.user.sub;
 
-      const tags = Array.isArray(body.tags) ? body.tags : [];
-      const cards = Array.isArray(body.cards) ? body.cards : [];
-      const goals = Array.isArray(body.goals) ? body.goals : [];
-      const transactions = Array.isArray(body.transactions)
-        ? body.transactions
-        : [];
+      // Ids repetidos quebrariam a PK no meio da importação.
+      const unique = (values: string[]) => new Set(values).size === values.length;
+      if (
+        !unique(payload.transactions.map((t) => t.id)) ||
+        !unique(payload.cards.map((c) => c.id)) ||
+        !unique(payload.tags.map((t) => t.id)) ||
+        !unique(payload.goals.map((g) => g.id))
+      ) {
+        return reply.code(400).send({ error: "duplicate_ids" });
+      }
 
-      for (const t of tags) {
-        await tx.tag.create({
-          data: { id: t.id, userId, name: t.name, color: t.color },
-        });
-      }
-      for (const c of cards) {
-        await tx.card.create({
-          data: {
-            id: c.id,
-            userId,
-            name: c.name,
-            brand: c.brand,
-            limitAmount: c.limit,
-            closingDay: c.closingDay,
-            dueDay: c.dueDay,
-            color: c.color,
-          },
-        });
-      }
-      for (const g of goals) {
-        await tx.goal.create({
-          data: {
-            id: g.id,
-            userId,
-            name: g.name,
-            target: g.target,
-            color: g.color,
-          },
-        });
-      }
-      for (const t of transactions) {
-        await tx.transaction.create({
-          data: {
-            id: t.id,
-            userId,
-            date: t.date,
-            bucket: t.bucket,
-            amount: t.amount,
-            ...encTx(t.title ?? t.description ?? "", t.description),
-            tags: t.tags,
-            cardId: t.cardId ?? null,
-            goalId: t.goalId ?? null,
-            seriesId: t.seriesId ?? null,
-            seriesKind: t.seriesKind ?? null,
-            seriesIndex: t.seriesIndex ?? null,
-            seriesTotal: t.seriesTotal ?? null,
-          },
-        });
-      }
-      if (body.settings) {
-        await tx.settings.upsert({
-          where: { userId },
-          update: body.settings,
-          create: { userId, ...DEFAULT_SETTINGS, ...body.settings },
-        });
-      }
-      return loadState(tx, userId);
-    });
-    return reply.send(state);
-  });
+      const state = await runAsUser(
+        userId,
+        async (tx) => {
+          await tx.transaction.deleteMany({ where: { userId } });
+          await tx.card.deleteMany({ where: { userId } });
+          await tx.tag.deleteMany({ where: { userId } });
+          await tx.goal.deleteMany({ where: { userId } });
+
+          if (payload.tags.length) {
+            await tx.tag.createMany({
+              data: payload.tags.map((t) => ({
+                id: t.id,
+                userId,
+                name: t.name,
+                color: t.color,
+              })),
+            });
+          }
+          if (payload.cards.length) {
+            await tx.card.createMany({
+              data: payload.cards.map((c) => ({
+                id: c.id,
+                userId,
+                name: c.name,
+                brand: c.brand,
+                limitAmount: c.limit,
+                closingDay: c.closingDay,
+                dueDay: c.dueDay,
+                color: c.color,
+              })),
+            });
+          }
+          if (payload.goals.length) {
+            await tx.goal.createMany({
+              data: payload.goals.map((g) => ({
+                id: g.id,
+                userId,
+                name: g.name,
+                target: g.target,
+                color: g.color,
+              })),
+            });
+          }
+
+          // Só mantém referências que existem neste mesmo backup.
+          const cardIds = new Set(payload.cards.map((c) => c.id));
+          const goalIds = new Set(payload.goals.map((g) => g.id));
+          const tagIds = new Set(payload.tags.map((t) => t.id));
+
+          if (payload.transactions.length) {
+            await tx.transaction.createMany({
+              data: payload.transactions.map((t) => ({
+                id: t.id,
+                userId,
+                date: t.date,
+                bucket: t.bucket,
+                amount: t.amount,
+                ...encTx(userId, t.title, t.description),
+                tags: t.tags.filter((tagId) => tagIds.has(tagId)),
+                cardId: t.cardId && cardIds.has(t.cardId) ? t.cardId : null,
+                goalId: t.goalId && goalIds.has(t.goalId) ? t.goalId : null,
+                seriesId: t.seriesId ?? null,
+                seriesKind: t.seriesKind ?? null,
+                seriesIndex: t.seriesIndex ?? null,
+                seriesTotal: t.seriesTotal ?? null,
+              })),
+            });
+          }
+
+          if (payload.settings) {
+            const settings = {
+              openingBalance: payload.settings.openingBalance ?? 0,
+              projectionMonths: payload.settings.projectionMonths ?? 12,
+              horizonMonths: payload.settings.horizonMonths ?? 12,
+            };
+            await tx.settings.upsert({
+              where: { userId },
+              update: settings,
+              create: { userId, ...settings },
+            });
+          }
+
+          return loadState(tx, userId);
+        },
+        { timeout: 60_000, maxWait: 10_000 },
+      );
+
+      return reply.send(state);
+    },
+  );
 }

@@ -9,28 +9,48 @@ datasource db {
 }
 
 model User {
-  id                 String    @id @default(cuid())
-  email              String    @unique
-  name               String?
-  passwordHash       String?
-  googleId           String?   @unique
-  failedLoginCount   Int       @default(0)
-  lockedUntil        DateTime?
-  createdAt          DateTime  @default(now())
-  settings           Settings?
-  cards              Card[]
-  tags               Tag[]
-  goals              Goal[]
-  transactions       Transaction[]
+  id               String    @id @default(cuid())
+  email            String    @unique
+  name             String?
+  passwordHash     String?
+  emailVerified    Boolean   @default(false)
+  emailVerifiedAt  DateTime?
+  /// Incrementado para invalidar todas as sessões (logout global, troca de senha, reset).
+  tokenVersion     Int       @default(0)
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+  createdAt        DateTime  @default(now())
+  settings         Settings?
+  cards            Card[]
+  tags             Tag[]
+  goals            Goal[]
+  transactions     Transaction[]
+  authTokens       AuthToken[]
+}
+
+/// Tokens de uso único enviados por e-mail (verificação / reset de senha).
+/// Guardamos apenas o hash SHA-256 — o valor em claro só existe no e-mail.
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+  @@index([expiresAt])
 }
 
 model Settings {
-  id              String @id @default(cuid())
-  userId          String @unique
-  user            User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  openingBalance  Float  @default(0)
-  projectionMonths Int   @default(12)
-  horizonMonths   Int    @default(12)
+  id               String @id @default(cuid())
+  userId           String @unique
+  user             User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openingBalance   Decimal @default(0) @db.Decimal(14, 2)
+  projectionMonths Int    @default(12)
+  horizonMonths    Int    @default(12)
 }
 
 model Card {
@@ -39,11 +59,13 @@ model Card {
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name       String
   brand      String
-  limitAmount Float   @map("limit_amount")
+  limitAmount Decimal @map("limit_amount") @db.Decimal(14, 2)
   closingDay Int
   dueDay     Int
   color      String
   createdAt  DateTime @default(now())
+
+  transactions Transaction[]
 
   @@index([userId])
 }
@@ -64,9 +86,11 @@ model Goal {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
-  target    Float
+  target    Decimal  @db.Decimal(14, 2)
   color     String
   createdAt DateTime @default(now())
+
+  transactions Transaction[]
 
   @@index([userId])
 }
@@ -77,12 +101,14 @@ model Transaction {
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   date        String
   bucket      String
-  amount      Float
+  amount      Decimal  @db.Decimal(14, 2)
   title       String   @default("")
   description String   @default("")
   tags        String[] @default([])
   cardId      String?
+  card        Card?    @relation(fields: [cardId], references: [id], onDelete: SetNull)
   goalId      String?
+  goal        Goal?    @relation(fields: [goalId], references: [id], onDelete: SetNull)
   seriesId    String?
   seriesKind  String?
   seriesIndex Int?
@@ -90,4 +116,7 @@ model Transaction {
   createdAt   DateTime @default(now())
 
   @@index([userId, date])
+  @@index([userId, createdAt])
+  @@index([cardId])
+  @@index([goalId])
 }

@@ -1,1 +1,1 @@
-export * from "@fluxo/shared";
+export * from "@stash/shared";

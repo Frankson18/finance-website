@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
   return classes.filter(Boolean).join(" ");
@@ -124,6 +124,9 @@ export function Textarea({
   );
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   open,
   onClose,
@@ -141,17 +144,59 @@ export function Modal({
   footer?: React.ReactNode;
   size?: "sm" | "md" | "lg";
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Ref evita que o efeito rode de novo a cada render (onClose costuma ser inline).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const node = dialogRef.current;
+    const previous = document.activeElement as HTMLElement | null;
+
+    const focusables = () =>
+      Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+
+    // Respeita o `autoFocus` do conteúdo; senão foca o primeiro campo.
+    if (node && !node.contains(document.activeElement)) {
+      const field = node.querySelector<HTMLElement>(
+        "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+      );
+      (field ?? focusables()[0] ?? node)?.focus();
+    }
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const firstEl = items[0];
+      const lastEl = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === firstEl) {
+        event.preventDefault();
+        lastEl.focus();
+      } else if (!event.shiftKey && document.activeElement === lastEl) {
+        event.preventDefault();
+        firstEl.focus();
+      }
+    };
+
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevOverflow;
+      previous?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -162,20 +207,29 @@ export function Modal({
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
         onClick={onClose}
+        aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
         className={cx(
-          "relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-panel shadow-2xl sm:rounded-2xl",
+          "relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-panel shadow-2xl outline-none sm:rounded-2xl",
           widths[size],
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line-soft px-5 py-4">
           <div className="flex flex-col gap-0.5">
-            <h2 className="text-base font-bold text-ink">{title}</h2>
+            <h2 id={titleId} className="text-base font-bold text-ink">
+              {title}
+            </h2>
             {description && (
-              <p className="text-xs text-muted">{description}</p>
+              <p id={descriptionId} className="text-xs text-muted">
+                {description}
+              </p>
             )}
           </div>
           <IconButton onClick={onClose} aria-label="Fechar">
@@ -192,6 +246,54 @@ export function Modal({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Confirmação para ações destrutivas (excluir cartão/meta, restaurar exemplo).
+ * Nunca execute uma exclusão sem passar por aqui.
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = "Confirmar",
+  onConfirm,
+  onCancel,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  description?: string;
+  confirmLabel?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title={title}
+      description={description}
+      size="sm"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onCancel}>
+            Cancelar
+          </Button>
+          <Button variant="danger" onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {children ?? (
+        <p className="text-sm text-muted">
+          Esta ação não pode ser desfeita. Deseja continuar?
+        </p>
+      )}
+    </Modal>
   );
 }
 
@@ -277,5 +379,52 @@ export function Skeleton({ className }: { className?: string }) {
     <div
       className={cx("animate-pulse rounded-lg bg-raised-2/70", className)}
     />
+  );
+}
+
+/**
+ * Botão destrutivo com confirmação em dois toques (sem abrir outro modal).
+ * Volta ao estado normal sozinho após 5s.
+ */
+export function DangerConfirmButton({
+  children,
+  confirmLabel = "Confirmar exclusão",
+  onConfirm,
+  className,
+}: {
+  children: React.ReactNode;
+  confirmLabel?: string;
+  onConfirm: () => void;
+  className?: string;
+}) {
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = window.setTimeout(() => setConfirming(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [confirming]);
+
+  if (!confirming) {
+    return (
+      <Button
+        variant="danger"
+        className={className}
+        onClick={() => setConfirming(true)}
+      >
+        {children}
+      </Button>
+    );
+  }
+
+  return (
+    <span className={cx("flex items-center gap-2", className)}>
+      <Button variant="danger" onClick={onConfirm}>
+        {confirmLabel}
+      </Button>
+      <Button variant="ghost" onClick={() => setConfirming(false)}>
+        Cancelar
+      </Button>
+    </span>
   );
 }

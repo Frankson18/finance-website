@@ -1,3 +1,4 @@
-export const AUTH_COOKIE = "fluxo_token";
-export const CSRF_COOKIE = "fluxo_csrf";
+export { AUTH_COOKIE, CSRF_COOKIE } from "@stash/shared";
+
+/** Duração da sessão (cookie + JWT). A revogação é feita via `tokenVersion`. */
 export const SESSION_DAYS = 30;

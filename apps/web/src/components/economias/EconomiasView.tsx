@@ -10,7 +10,16 @@ import { TAG_COLORS } from "@/lib/seed";
 import { formatBRL } from "@/lib/format";
 import { formatMonthShort, monthKey, monthRange, toISODate } from "@/lib/date";
 import { PageBody, PageHeader } from "../PageHeader";
-import { Button, EmptyState, Field, Input, Modal, Progress, cx } from "../ui";
+import {
+  Button,
+  DangerConfirmButton,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  Progress,
+  cx,
+} from "../ui";
 import { MoneyInput } from "../MoneyInput";
 
 export function EconomiasView() {
@@ -283,16 +292,16 @@ function GoalDialog({
       footer={
         <>
           {goal && (
-            <Button
-              variant="danger"
+            <DangerConfirmButton
               className="mr-auto"
-              onClick={() => {
+              confirmLabel="Excluir meta"
+              onConfirm={() => {
                 deleteGoal(goal.id);
                 onClose();
               }}
             >
               <Trash2 className="h-4 w-4" /> Excluir
-            </Button>
+            </DangerConfirmButton>
           )}
           <Button variant="secondary" onClick={onClose}>
             Cancelar

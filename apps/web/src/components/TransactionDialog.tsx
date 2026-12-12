@@ -30,7 +30,7 @@ import {
 import { formatBRL, plural } from "@/lib/format";
 import { Badge, Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
 import { MoneyInput } from "./MoneyInput";
-import { TransactionPrefill, useUI } from "./ui-context";
+import { TransactionPrefill } from "./ui-context";
 
 interface FormState {
   id?: string;
@@ -151,14 +151,20 @@ export function TransactionDialog({
       title: form.title.trim() || BUCKET_LABELS[form.bucket],
       description: form.description.trim(),
       tags: form.tags,
-      cardId: form.bucket === "cartao" ? form.cardId : undefined,
     };
+    const cardId = form.bucket === "cartao" ? form.cardId : undefined;
+
     if (form.id) {
-      updateTransaction(form.id, payload);
+      // `null` (e não `undefined`) para que o servidor limpe o cartão ao
+      // trocar o lançamento para outro bucket.
+      updateTransaction(form.id, {
+        ...payload,
+        cardId: form.bucket === "cartao" ? form.cardId : null,
+      });
       onClose();
       return;
     }
-    addTransactions(buildSeries(payload, repeat));
+    addTransactions(buildSeries({ ...payload, cardId }, repeat));
     if (keepOpen) {
       setForm({
         bucket: form.bucket,
@@ -466,6 +472,7 @@ export function TransactionDialog({
             </span>
             <Link
               href="/tags"
+              onClick={onClose}
               className="text-[11px] font-semibold text-brand hover:underline"
             >
               gerenciar tags

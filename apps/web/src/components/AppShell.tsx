@@ -12,9 +12,19 @@ function SyncToast() {
   const { syncError } = useStore();
   if (!syncError) return null;
   return (
-    <div className="fixed bottom-4 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-lg border border-red/40 bg-red/15 px-4 py-2 text-xs font-semibold text-red backdrop-blur-sm">
+    <div
+      role="alert"
+      className="fixed bottom-4 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-lg border border-red/40 bg-red/15 px-4 py-2 text-xs font-semibold text-red backdrop-blur-sm"
+    >
       <WifiOff className="h-4 w-4 shrink-0" />
-      {syncError}
+      <span>{syncError}</span>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="shrink-0 rounded-md border border-red/40 px-2 py-1 font-bold underline-offset-2 hover:bg-red/20"
+      >
+        Recarregar
+      </button>
     </div>
   );
 }
@@ -29,9 +39,9 @@ function MobileHeader({ onMenu }: { onMenu: () => void }) {
         </IconButton>
         <Link href="/saldos" className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand text-xs font-black text-white">
-            F
+            S
           </span>
-          <span className="text-sm font-black tracking-tight">Fluxo</span>
+          <span className="text-sm font-black tracking-tight">Stash</span>
         </Link>
       </div>
       <div className="flex items-center gap-1">

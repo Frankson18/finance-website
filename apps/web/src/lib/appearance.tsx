@@ -11,7 +11,7 @@ import {
 
 export type ThemeChoice = "light" | "dark" | "system";
 
-const STORAGE_KEY = "fluxo.theme";
+const STORAGE_KEY = "stash.theme";
 
 interface ThemeValue {
   theme: ThemeChoice;

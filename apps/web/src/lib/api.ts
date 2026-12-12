@@ -1,14 +1,15 @@
+import { CSRF_COOKIE } from "@stash/shared";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
-export const UNAUTHORIZED_EVENT = "fluxo:unauthorized";
+export const UNAUTHORIZED_EVENT = "stash:unauthorized";
 
-const CSRF_COOKIE = "fluxo_csrf";
 const MUTATING = ["POST", "PUT", "PATCH", "DELETE"];
 
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie.match(
-    new RegExp(`(?:^|; )${name}=([^;]*)`),
+    new RegExp(`(?:^|; )${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]*)`),
   );
   return match ? decodeURIComponent(match[1]) : null;
 }
@@ -16,6 +17,17 @@ function readCookie(name: string): string | null {
 interface RequestOptions {
   method?: string;
   body?: unknown;
+}
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
 }
 
 export async function api<T>(
@@ -36,29 +48,24 @@ export async function api<T>(
       method,
       headers,
       credentials: "include",
+      cache: "no-store",
       body:
         options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new Error("network");
+    throw new ApiError("network", 0);
   }
   if (res.status === 401) {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
-    throw new Error("unauthorized");
+    throw new ApiError("unauthorized", 401);
   }
   if (!res.ok) {
-    const payload = await res.json().catch(() => ({}));
-    throw new Error(
-      (payload as { error?: string }).error ?? `HTTP ${res.status}`,
-    );
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(payload.error ?? `HTTP ${res.status}`, res.status);
   }
   return res.json() as Promise<T>;
-}
-
-export function googleLoginUrl(): string {
-  return `${API_URL}/api/auth/google`;
 }
 
 export { API_URL };

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Card } from "@/lib/types";
 import { TransactionDialog } from "./TransactionDialog";
 import { CardDialog } from "./CardDialog";
@@ -13,10 +13,22 @@ import {
 
 export function UIProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [txOpen, setTxOpen] = useState(false);
   const [txPrefill, setTxPrefill] = useState<TransactionPrefill | undefined>();
   const [cardOpen, setCardOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<Card | null>(null);
+
+  // Os diálogos vivem no layout, que sobrevive à navegação. Sem isso, um link
+  // dentro do diálogo (ex.: "gerenciar tags") trocava de página e o modal
+  // continuava aberto por cima da nova tela.
+  const previousPath = useRef(pathname);
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    setTxOpen(false);
+    setCardOpen(false);
+  }, [pathname]);
 
   const openTransactionDialog = useCallback(
     (prefill?: TransactionPrefill) => {
@@ -38,7 +50,7 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
   const goToToday = useCallback(() => {
     router.push("/saldos");
     setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("fluxo:today"));
+      window.dispatchEvent(new CustomEvent("stash:today"));
     }, 60);
   }, [router]);
 
