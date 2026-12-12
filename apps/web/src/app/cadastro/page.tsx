@@ -23,6 +23,7 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [verifiedNow, setVerifiedNow] = useState(false);
   const [devLink, setDevLink] = useState<string | null>(null);
   const [resendState, setResendState] = useState<"idle" | "sending" | "sent">(
     "idle",
@@ -53,6 +54,10 @@ export default function RegisterPage() {
         name.trim() || undefined,
         captchaToken || undefined,
       );
+      if (result.verified) {
+        setVerifiedNow(true);
+        return;
+      }
       setDevLink(result.devLink ?? null);
       setSentTo(email.trim());
     } catch (err) {
@@ -80,6 +85,27 @@ export default function RegisterPage() {
     } finally {
       setResendState("sent");
     }
+  }
+
+  if (verifiedNow) {
+    return (
+      <AuthCard
+        title="Conta criada"
+        subtitle="Sua conta já está ativa."
+        footer={
+          <Link href="/login" className="font-semibold text-brand">
+            Ir para o login
+          </Link>
+        }
+      >
+        <AuthMessage kind="success">
+          <span className="flex items-center gap-2">
+            <Check className="h-4 w-4" /> Você já pode entrar com seu e-mail e
+            senha.
+          </span>
+        </AuthMessage>
+      </AuthCard>
+    );
   }
 
   if (sentTo) {

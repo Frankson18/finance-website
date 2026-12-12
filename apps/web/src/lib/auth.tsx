@@ -14,6 +14,8 @@ import { api, UNAUTHORIZED_EVENT } from "./api";
 export interface RegisterResult {
   /** Só existe em desenvolvimento sem SMTP (para testar o fluxo). */
   devLink?: string;
+  /** Conta já liberada pela allowlist `AUTO_VERIFY_EMAILS` (sem e-mail). */
+  verified?: boolean;
 }
 
 interface AuthValue {

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { parseAutoVerify } from "./flags.js";
 
 const defaultOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
 
@@ -20,6 +21,17 @@ function parseTrustProxy(value: string | undefined): boolean | number | string[]
   if (!value || value === "false" || value === "0") return false;
   if (/^\d+$/.test(value)) return Number(value);
   return value.split(",").map((entry) => entry.trim()).filter(Boolean);
+}
+
+const autoVerify = parseAutoVerify(process.env.AUTO_VERIFY_EMAILS);
+
+/**
+ * Exceção de teste: e-mails configurados em `AUTO_VERIFY_EMAILS` entram sem
+ * confirmação. Use "*" para liberar todos. Em produção, prefira verificar um
+ * domínio na Resend e manter esta variável vazia.
+ */
+export function autoVerifiesEmail(email: string): boolean {
+  return autoVerify.all || autoVerify.emails.has(email.trim().toLowerCase());
 }
 
 const webUrl = (process.env.WEB_URL ?? "http://localhost:3000").replace(/\/+$/, "");
