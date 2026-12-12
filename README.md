@@ -117,7 +117,8 @@ Cloudflare na frente do domínio (opcional).
    - Auto-deploy **desligado**; copie o **Deploy Hook**.
    - O free dorme após 15 min (~1 min para acordar); para produção use o plano Starter (US$7).
 3. **Vercel (web)**
-   - Importe o repositório; env `API_PROXY_URL=https://stash-api.onrender.com` (e `NEXT_PUBLIC_CAPTCHA_SITEKEY` se usar captcha).
+   - Importe o repositório e defina **Root Directory = `apps/web`** (framework Next.js); a Vercel instala as dependências do workspace na raiz.
+   - Env `API_PROXY_URL=https://stash-api.onrender.com` (e `NEXT_PUBLIC_CAPTCHA_SITEKEY` se usar captcha).
    - Deploy automático via integração Git.
 4. **Cloudflare (opcional)**: DNS + WAF; aponte o domínio para a Vercel.
 5. **Secrets do GitHub** (Settings → Secrets and variables → Actions):
@@ -138,7 +139,7 @@ Cloudflare na frente do domínio (opcional).
 - **Login sem enumeração**: hash sempre executado (inclusive para e-mails inexistentes), cadastro com resposta genérica e bloqueio que só informa o estado para quem provou saber a senha.
 - **Tentativas de login**: 10 erros → bloqueio de 15 min + e-mail de aviso; rate limit por IP (login/cadastro 10/min; recuperação 5/10 min) com `trustProxy` explícito.
 - **Tokens de e-mail** guardados apenas como hash SHA-256, de uso único, com expiração e invalidação do anterior.
-- **Row Level Security (RLS)** no Postgres em `Transaction`, `Card`, `Tag`, `Goal` e `Settings`. A API conecta como um papel **sem bypass** (`fluxo_app`) e define `app.user_id` por transação — mesmo com um bug na aplicação, um usuário não acessa dados de outro. As migrations usam o dono via `DIRECT_URL`.
+- **Row Level Security (RLS)** no Postgres em `Transaction`, `Card`, `Tag`, `Goal` e `Settings`. A API conecta como um papel **sem bypass** (`stash_app` em produção, `fluxo_app` no Docker local) e define `app.user_id` por transação — mesmo com um bug na aplicação, um usuário não acessa dados de outro. As migrations usam o dono via `DIRECT_URL`.
 - **Criptografia em repouso** dos campos de texto (`title`, `description`) com **AES-256-GCM**, `keyId` versionado, AAD por usuário/campo e suporte a rotação (`ENCRYPTION_KEY_PREVIOUS`). Obrigatória em produção.
 - **Validação de entrada com Zod em todas as rotas**, inclusive no `/api/import` (que antes aceitava qualquer JSON): limites de tamanho, números finitos, datas reais e ids únicos.
 - **Dinheiro em `NUMERIC(14,2)`** no banco, com arredondamento para centavos nos cálculos do cliente.

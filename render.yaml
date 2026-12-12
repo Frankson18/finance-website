@@ -9,11 +9,13 @@ services:
     name: stash-api
     runtime: node
     plan: free # para produção, considere "starter" (sempre ligado)
-    region: frankfurt
+    # Neon fica em São Paulo; virgínia (us-east) é a região mais próxima no Render.
+    region: virginia
     branch: main
     autoDeploy: false
     healthCheckPath: /health
-    buildCommand: npm ci && npm run prisma:generate -w @stash/api && npm run build -w @stash/api
+    # --include=dev: NODE_ENV=production faria o npm omitir as devDeps (tsup/tsc/prisma).
+    buildCommand: npm ci --include=dev && npm run prisma:generate -w @stash/api && npm run build -w @stash/api
     startCommand: node apps/api/dist/index.js
     envVars:
       - key: NODE_VERSION
