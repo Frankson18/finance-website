@@ -8,10 +8,11 @@
 dist/
 **/dist/
 
-# env
+# env (nunca versionar; apenas os .env.example)
 .env
-.env*.local
+.env.*
 **/.env
+**/.env.*
 !**/.env.example
 
 # misc

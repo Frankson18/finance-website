@@ -4,14 +4,21 @@ services:
     container_name: fluxo-db
     restart: unless-stopped
     environment:
+      # Em produção, troque estas credenciais e use a mesma senha na DATABASE_URL.
       POSTGRES_USER: fluxo
       POSTGRES_PASSWORD: fluxo
       POSTGRES_DB: fluxo
     ports:
-      - "5432:5432"
+      # Escuta só em localhost: o banco não deve ficar exposto na rede.
+      - "127.0.0.1:5432:5432"
     volumes:
       - fluxo-db:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fluxo -d fluxo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   fluxo-db:

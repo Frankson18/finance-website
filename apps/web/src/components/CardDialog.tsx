@@ -5,7 +5,15 @@ import { Check, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { Card } from "@/lib/types";
 import { CARD_COLORS } from "@/lib/seed";
-import { Button, Field, Input, Modal, Select, cx } from "./ui";
+import {
+  Button,
+  DangerConfirmButton,
+  Field,
+  Input,
+  Modal,
+  Select,
+  cx,
+} from "./ui";
 import { MoneyInput } from "./MoneyInput";
 
 interface FormState {
@@ -81,16 +89,16 @@ export function CardDialog({
       footer={
         <>
           {form.id && (
-            <Button
-              variant="danger"
+            <DangerConfirmButton
               className="mr-auto"
-              onClick={() => {
+              confirmLabel="Excluir cartão"
+              onConfirm={() => {
                 deleteCard(form.id!);
                 onClose();
               }}
             >
               <Trash2 className="h-4 w-4" /> Excluir
-            </Button>
+            </DangerConfirmButton>
           )}
           <Button variant="secondary" onClick={onClose}>
             Cancelar

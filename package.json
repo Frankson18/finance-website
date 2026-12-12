@@ -1,7 +1,13 @@
 {
   "name": "finance-website",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "engines": {
+    "node": ">=20 <23"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @fluxo/web",
     "build": "npm run build -w @fluxo/web",
@@ -13,6 +19,8 @@
     "db:generate": "npm run prisma:generate -w @fluxo/api",
     "db:migrate": "npm run prisma:migrate -w @fluxo/api",
     "db:deploy": "npm run prisma:deploy -w @fluxo/api",
-    "db:studio": "npm run prisma:studio -w @fluxo/api"
+    "db:studio": "npm run prisma:studio -w @fluxo/api",
+    "test": "npm test -w @fluxo/api",
+    "lint": "npm run lint -w @fluxo/web"
   }
 }

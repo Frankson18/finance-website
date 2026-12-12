@@ -1,0 +1,48 @@
+# Blueprint do Render para a API (Fastify).
+# O web fica na Vercel e faz proxy de /api para este serviço.
+#
+# Deploy: New > Blueprint > selecione este repositório.
+# O auto-deploy fica desligado: o GitHub Actions roda as migrations e então
+# dispara o Deploy Hook (secret RENDER_DEPLOY_HOOK_URL).
+services:
+  - type: web
+    name: fluxo-api
+    runtime: node
+    plan: free # para produção, considere "starter" (sempre ligado)
+    region: frankfurt
+    branch: main
+    autoDeploy: false
+    healthCheckPath: /health
+    buildCommand: npm ci && npm run prisma:generate -w @fluxo/api && npm run build -w @fluxo/api
+    startCommand: node apps/api/dist/index.js
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      # Vercel -> Render: ajuste os hops conforme o cenário (nunca "true").
+      - key: TRUST_PROXY
+        value: "2"
+      - key: PWNED_CHECK
+        value: "true"
+      # Preencha no painel do Render (não versionar):
+      - key: WEB_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: CAPTCHA_SECRET
+        sync: false

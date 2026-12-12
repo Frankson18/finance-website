@@ -1,0 +1,108 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, lint, testes e build
+    runs-on: ubuntu-latest
+    env:
+      # Valores fictícios: só para gerar o Prisma Client e validar o build.
+      DATABASE_URL: postgresql://user:pass@localhost:5432/db?schema=public
+      DIRECT_URL: postgresql://user:pass@localhost:5432/db?schema=public
+      API_PROXY_URL: http://localhost:3333
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar Prisma Client
+        run: npm run prisma:generate -w @fluxo/api
+
+      - name: Typecheck API
+        run: npm run typecheck -w @fluxo/api
+
+      - name: Typecheck Web
+        run: npm run typecheck -w @fluxo/web
+
+      - name: Lint Web
+        run: npm run lint -w @fluxo/web
+
+      - name: Testes API
+        run: npm test
+
+      - name: Build API
+        run: npm run build -w @fluxo/api
+
+      - name: Build Web
+        run: npm run build -w @fluxo/web
+
+  migrate:
+    name: Migrations (Neon)
+    needs: verify
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar Prisma Client
+        run: npm run prisma:generate -w @fluxo/api
+
+      - name: Aplicar migrations
+        if: env.DATABASE_URL != '' && env.DIRECT_URL != ''
+        working-directory: apps/api
+        run: npx prisma migrate deploy
+
+      - name: Secrets ausentes
+        if: env.DATABASE_URL == '' || env.DIRECT_URL == ''
+        run: |
+          echo "Configure os secrets DATABASE_URL e DIRECT_URL para rodar as migrations."
+          echo "Migrations puladas."
+
+  deploy-api:
+    name: Deploy API (Render)
+    needs: migrate
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    steps:
+      - name: Disparar deploy no Render
+        if: env.RENDER_DEPLOY_HOOK != ''
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK"
+
+      - name: Hook não configurado
+        if: env.RENDER_DEPLOY_HOOK == ''
+        run: |
+          echo "RENDER_DEPLOY_HOOK_URL não configurado nos secrets."
+          echo "O deploy da API foi pulado. Configure o secret para ativá-lo."

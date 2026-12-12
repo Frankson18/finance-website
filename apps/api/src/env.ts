@@ -2,37 +2,98 @@ import "dotenv/config";
 
 const defaultOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
 
+function bool(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  return value === "true" || value === "1";
+}
+
+/**
+ * `trustProxy` aceita:
+ *  - `false` (padrão): não confia em X-Forwarded-For;
+ *  - um número de hops (ex.: `1` quando a API só é acessível via proxy do Next);
+ *  - uma lista de IPs/CIDRs separados por vírgula.
+ *
+ * Nunca use `true`: isso confia em qualquer X-Forwarded-For recebido, o que
+ * permite forjar o IP e burlar o rate limit.
+ */
+function parseTrustProxy(value: string | undefined): boolean | number | string[] {
+  if (!value || value === "false" || value === "0") return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value.split(",").map((entry) => entry.trim()).filter(Boolean);
+}
+
+const webUrl = (process.env.WEB_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+
 export const env = {
   databaseUrl: process.env.DATABASE_URL ?? "",
   jwtSecret: process.env.JWT_SECRET ?? "dev-fluxo-secret-change-me",
   port: Number(process.env.PORT ?? 3333),
-  apiUrl: process.env.API_URL ?? "http://localhost:3333",
-  webUrl: process.env.WEB_URL ?? "http://localhost:3000",
+  host: process.env.HOST ?? "0.0.0.0",
+  webUrl,
   corsOrigins: process.env.CORS_ORIGIN
-    ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim())
+    ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean)
     : defaultOrigins,
-  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
-  pwnedCheck: process.env.PWNED_CHECK !== "false",
+  pwnedCheck: bool(process.env.PWNED_CHECK, true),
   captchaSecret: process.env.CAPTCHA_SECRET ?? "",
+  encryptionKey: process.env.ENCRYPTION_KEY ?? "",
+  encryptionKeyPrevious: process.env.ENCRYPTION_KEY_PREVIOUS ?? "",
+  resendApiKey: process.env.RESEND_API_KEY ?? "",
+  mailFrom: process.env.MAIL_FROM ?? "Fluxo <onboarding@resend.dev>",
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   isProd: process.env.NODE_ENV === "production",
+  isDev: process.env.NODE_ENV === "development",
 };
 
-export const googleEnabled =
-  env.googleClientId.length > 0 && env.googleClientSecret.length > 0;
-
 export const captchaEnabled = env.captchaSecret.length > 0;
+export const mailEnabled = Boolean(env.resendApiKey);
 
 export function assertProductionSecrets() {
   if (!env.isProd) return;
-  const weak =
+
+  const problems: string[] = [];
+
+  const weakJwt =
     !env.jwtSecret ||
     env.jwtSecret.length < 32 ||
     env.jwtSecret.startsWith("dev-") ||
     env.jwtSecret.includes("troque");
-  if (weak) {
-    throw new Error(
-      "JWT_SECRET fraco/ausente em produção. Defina um segredo longo e aleatório (ex.: openssl rand -base64 48).",
+  if (weakJwt) {
+    problems.push(
+      "JWT_SECRET fraco/ausente. Defina um segredo longo e aleatório (ex.: openssl rand -base64 48).",
     );
+  }
+
+  if (!env.encryptionKey || env.encryptionKey.length < 32) {
+    problems.push(
+      "ENCRYPTION_KEY ausente/curta. Sem ela os campos de texto seriam gravados em claro (ex.: openssl rand -base64 32).",
+    );
+  }
+
+  if (env.corsOrigins.includes("*")) {
+    problems.push(
+      "CORS_ORIGIN=* não é permitido em produção. Liste as origens exatas.",
+    );
+  }
+
+  if (!env.webUrl.startsWith("https://")) {
+    problems.push(
+      "WEB_URL deve usar https:// em produção (links de e-mail e cookies Secure).",
+    );
+  }
+
+  if (!mailEnabled) {
+    problems.push(
+      "E-mail não configurado: defina RESEND_API_KEY — sem isso a verificação de e-mail e o reset de senha não funcionam.",
+    );
+  }
+
+  if (env.trustProxy === false) {
+    console.warn(
+      "[fluxo] TRUST_PROXY desligado: se a API estiver atrás do proxy do Next, todos os clientes compartilham o mesmo IP para rate limit.",
+    );
+  }
+
+  if (problems.length > 0) {
+    throw new Error(`Configuração de produção inválida:\n- ${problems.join("\n- ")}`);
   }
 }

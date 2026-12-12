@@ -12,23 +12,35 @@ import { monthDays, toISODate } from "./date";
 
 export type BucketTotals = Record<Bucket, number>;
 
+/**
+ * Arredonda para centavos. Dinheiro é guardado em NUMERIC(14,2) no banco,
+ * mas somas no cliente ainda usam float — sem isso, 0.1 + 0.2 vira
+ * 0.30000000000000004 e o saldo acumula centavos fantasma.
+ */
+export function round2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Math.sign(value) * 1e-9) * 100) / 100;
+}
+
 export function emptyBucketTotals(): BucketTotals {
   return { entradas: 0, saidas: 0, diarios: 0, economias: 0, cartao: 0 };
 }
 
 export function netOf(totals: BucketTotals): number {
-  return (
+  return round2(
     totals.entradas -
-    totals.saidas -
-    totals.diarios -
-    totals.economias -
-    totals.cartao
+      totals.saidas -
+      totals.diarios -
+      totals.economias -
+      totals.cartao,
   );
 }
 
 export function sumTransactions(transactions: Transaction[]): BucketTotals {
   const totals = emptyBucketTotals();
-  for (const t of transactions) totals[t.bucket] += t.amount;
+  for (const t of transactions) {
+    totals[t.bucket] = round2(totals[t.bucket] + t.amount);
+  }
   return totals;
 }
 
@@ -38,7 +50,7 @@ export function balanceBefore(
   isoExclusive: string,
 ): number {
   const before = transactions.filter((t) => t.date < isoExclusive);
-  return openingBalance + netOf(sumTransactions(before));
+  return round2(openingBalance + netOf(sumTransactions(before)));
 }
 
 export interface DayTotals extends BucketTotals {
@@ -86,7 +98,7 @@ export function computeMonth(
       counts[b] = items.filter((t) => t.bucket === b).length;
     }
     const net = netOf(dayTotals);
-    running += net;
+    running = round2(running + net);
     return {
       ...dayTotals,
       day: d.getDate(),
@@ -155,7 +167,7 @@ export function cardInvoice(
       t.cardId === card.id &&
       invoiceReferenceDate(card, t.date).getTime() === reference.getTime(),
   );
-  const total = items.reduce((acc, t) => acc + t.amount, 0);
+  const total = round2(items.reduce((acc, t) => acc + t.amount, 0));
   const closing = new Date(
     reference.getFullYear(),
     reference.getMonth(),
@@ -182,9 +194,11 @@ export function nextInvoiceReference(card: Card, today = new Date()): Date {
 }
 
 export function cardUsed(transactions: Transaction[], cardId: string): number {
-  const total = transactions
-    .filter((t) => t.bucket === "cartao" && t.cardId === cardId)
-    .reduce((acc, t) => acc + t.amount, 0);
+  const total = round2(
+    transactions
+      .filter((t) => t.bucket === "cartao" && t.cardId === cardId)
+      .reduce((acc, t) => acc + t.amount, 0),
+  );
   const paid = 0; // future: invoices paid
   return Math.max(0, total - paid);
 }

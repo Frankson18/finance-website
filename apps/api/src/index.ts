@@ -1,10 +1,11 @@
-import Fastify, { type FastifyError } from "fastify";
+import Fastify, { type FastifyError, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
 import rateLimit from "@fastify/rate-limit";
 import helmet from "@fastify/helmet";
-import { assertProductionSecrets, env, googleEnabled } from "./env.js";
+import { ZodError } from "zod";
+import { assertProductionSecrets, env } from "./env.js";
 import { prisma } from "./db.js";
 import { AUTH_COOKIE, CSRF_COOKIE } from "./constants.js";
 import { authRoutes } from "./routes/auth.js";
@@ -13,22 +14,28 @@ import { dataRoutes } from "./routes/data.js";
 assertProductionSecrets();
 
 const app = Fastify({
-  logger: true,
+  logger: {
+    level: env.isProd ? "info" : "debug",
+    // Nunca logar cookies/authorization.
+    redact: ["req.headers.authorization", "req.headers.cookie"],
+  },
   forceCloseConnections: true,
-  trustProxy: true,
-  bodyLimit: 100 * 1024, // 100 KB
+  // O runtime do Fastify aceita número de hops, mas o tipo publicado só
+  // declara boolean | string | string[].
+  trustProxy: env.trustProxy as boolean | string | string[],
+  bodyLimit: 1024 * 1024, // 1 MB (a rota de import sobe o limite)
   connectionTimeout: 15_000,
   keepAliveTimeout: 65_000,
   requestTimeout: 20_000,
 });
 
 await app.register(helmet, {
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: false, // a API só devolve JSON
   crossOriginResourcePolicy: { policy: "same-site" },
 });
 
 await app.register(cors, {
-  origin: env.corsOrigins.includes("*") ? true : env.corsOrigins,
+  origin: env.corsOrigins,
   credentials: true,
   allowedHeaders: ["Content-Type", "Authorization", "x-csrf-token"],
   methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
@@ -36,7 +43,11 @@ await app.register(cors, {
 });
 
 await app.register(cookie);
-await app.register(jwt, { secret: env.jwtSecret });
+await app.register(jwt, {
+  secret: env.jwtSecret,
+  sign: { algorithm: "HS256" },
+  verify: { algorithms: ["HS256"] },
+});
 await app.register(rateLimit, {
   global: true,
   max: 300,
@@ -44,6 +55,9 @@ await app.register(rateLimit, {
 });
 
 app.setErrorHandler((error: FastifyError, request, reply) => {
+  if (error instanceof ZodError) {
+    return reply.code(400).send({ error: "invalid", issues: error.issues });
+  }
   const status = error.statusCode ?? 500;
   if (status >= 500) {
     request.log.error({ err: error }, "unhandled error");
@@ -54,25 +68,50 @@ app.setErrorHandler((error: FastifyError, request, reply) => {
   return reply.code(status).send({ error: error.message });
 });
 
-app.decorate("authenticate", async function (request, reply) {
-  let payload: { sub: string } | null = null;
+interface SessionPayload {
+  sub: string;
+  tv: number;
+}
+
+function readToken(request: FastifyRequest): SessionPayload | null {
   const authHeader = request.headers.authorization;
   if (authHeader?.startsWith("Bearer ")) {
     try {
-      payload = app.jwt.verify(authHeader.slice(7)) as { sub: string };
+      return app.jwt.verify(authHeader.slice(7)) as SessionPayload;
     } catch {
-      payload = null;
+      /* cai para o cookie */
     }
   }
   const cookieToken = request.cookies?.[AUTH_COOKIE];
-  if (!payload && cookieToken) {
+  if (cookieToken) {
     try {
-      payload = app.jwt.verify(cookieToken) as { sub: string };
+      return app.jwt.verify(cookieToken) as SessionPayload;
     } catch {
-      payload = null;
+      return null;
     }
   }
-  if (!payload) return reply.code(401).send({ error: "unauthorized" });
+  return null;
+}
+
+/**
+ * Autentica a requisição, valida o CSRF em métodos que alteram estado e
+ * confere o `tokenVersion` do usuário (revogação de sessão).
+ */
+app.decorate("authenticate", async function (request, reply) {
+  const payload = readToken(request);
+  if (!payload || typeof payload.sub !== "string") {
+    return reply.code(401).send({ error: "unauthorized" });
+  }
+
+  // A sessão só vale enquanto o tokenVersion do banco bater: trocar a senha,
+  // redefinir a senha ou "sair de todos os dispositivos" invalida na hora.
+  const user = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { tokenVersion: true },
+  });
+  if (!user || user.tokenVersion !== payload.tv) {
+    return reply.code(401).send({ error: "unauthorized" });
+  }
   request.user = payload;
 
   if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
@@ -84,28 +123,13 @@ app.decorate("authenticate", async function (request, reply) {
   }
 });
 
-if (googleEnabled) {
-  const { default: oauth2 } = await import("@fastify/oauth2");
-  await app.register(oauth2, {
-    name: "googleOAuth2",
-    credentials: {
-      client: { id: env.googleClientId, secret: env.googleClientSecret },
-      auth: {
-        authorizeHost: "https://accounts.google.com",
-        authorizePath: "/o/oauth2/v2/auth",
-        tokenHost: "https://www.googleapis.com",
-        tokenPath: "/oauth2/v4/token",
-      },
-    },
-    startRedirectPath: "/api/auth/google",
-    callbackUri: `${env.webUrl}/api/auth/google/callback`,
-    scope: ["profile", "email"],
-  });
-} else {
-  app.get("/api/auth/google", (_request, reply) =>
-    reply.code(501).send({ error: "google_not_configured" }),
-  );
-}
+// Respostas da API nunca devem ficar em cache (dados financeiros por usuário).
+app.addHook("onSend", async (request, reply, payload) => {
+  if (request.url.startsWith("/api/")) {
+    reply.header("Cache-Control", "no-store");
+  }
+  return payload;
+});
 
 await app.register(authRoutes, { prefix: "/api/auth" });
 await app.register(dataRoutes, { prefix: "/api" });
@@ -133,7 +157,7 @@ process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 try {
-  await app.listen({ port: env.port, host: "0.0.0.0" });
+  await app.listen({ port: env.port, host: env.host });
 } catch (err) {
   app.log.error(err);
   process.exit(1);
