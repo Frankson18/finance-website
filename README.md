@@ -109,7 +109,7 @@ Cloudflare na frente do domínio (opcional).
 1. **Neon (Postgres)**
    - Crie o projeto e copie as duas URLs: **pooled** (`-pooler`) → `DATABASE_URL`; **direct** → `DIRECT_URL`.
    - Rode as migrations: `DIRECT_URL="postgresql://..." npm run db:deploy`.
-   - Crie o papel da aplicação com senha forte (base em `docker/initdb/01-app-role.sql`) e ajuste `DATABASE_URL` para `fluxo_app`.
+   - Crie o papel da aplicação (`scripts/neon-role.sql`, com senha forte) e ajuste `DATABASE_URL` para `stash_app` (pooled).
 2. **Render (API)**
    - New → Blueprint (usa `render.yaml`) ou Web Service com o `buildCommand`/`startCommand` do arquivo; health check `/health`.
    - Env: `NODE_ENV=production`, `HOST=0.0.0.0`, `WEB_URL=https://seu-dominio`, `CORS_ORIGIN=https://seu-dominio`,
