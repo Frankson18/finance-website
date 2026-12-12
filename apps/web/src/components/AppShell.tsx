@@ -39,9 +39,9 @@ function MobileHeader({ onMenu }: { onMenu: () => void }) {
         </IconButton>
         <Link href="/saldos" className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand text-xs font-black text-white">
-            F
+            S
           </span>
-          <span className="text-sm font-black tracking-tight">Fluxo</span>
+          <span className="text-sm font-black tracking-tight">Stash</span>
         </Link>
       </div>
       <div className="flex items-center gap-1">

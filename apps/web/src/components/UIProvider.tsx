@@ -50,7 +50,7 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
   const goToToday = useCallback(() => {
     router.push("/saldos");
     setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("fluxo:today"));
+      window.dispatchEvent(new CustomEvent("stash:today"));
     }, 60);
   }, [router]);
 

@@ -15,7 +15,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { passwordIsValid, PASSWORD_RULES } from "@fluxo/shared";
+import { passwordIsValid, PASSWORD_RULES } from "@stash/shared";
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { ApiError, api } from "@/lib/api";
@@ -57,7 +57,7 @@ export function ContaView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `fluxo-financas-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `stash-financas-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify("Dados exportados com sucesso.");

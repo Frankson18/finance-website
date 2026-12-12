@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
-import { passwordIsValid, PASSWORD_RULES } from "@fluxo/shared";
+import { passwordIsValid, PASSWORD_RULES } from "@stash/shared";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { Button, Field, cx } from "@/components/ui";

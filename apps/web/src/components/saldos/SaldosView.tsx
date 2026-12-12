@@ -41,7 +41,7 @@ const COLLAPSED_W = 44;
 export function SaldosView() {
   const { state, ready } = useStore();
   const { openTransactionDialog } = useUI();
-  const { set: checked, toggle } = useLocalSet("fluxo.checked-days");
+  const { set: checked, toggle } = useLocalSet("stash.checked-days");
   const [start, setStart] = useState(() => startOfMonth(new Date()));
   const [collapsed, setCollapsed] = useState<Set<Bucket>>(() => new Set());
   const [activeMonth, setActiveMonth] = useState(() => monthKey(new Date()));
@@ -56,8 +56,8 @@ export function SaldosView() {
       setActiveMonth(monthKey(now));
       setFocusSignal((s) => s + 1);
     };
-    window.addEventListener("fluxo:today", handler);
-    return () => window.removeEventListener("fluxo:today", handler);
+    window.addEventListener("stash:today", handler);
+    return () => window.removeEventListener("stash:today", handler);
   }, []);
 
   useEffect(() => {

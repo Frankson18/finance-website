@@ -67,9 +67,9 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         className="flex h-13 items-center gap-2 px-4 py-3"
       >
         <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-sm font-black text-white">
-          F
+          S
         </span>
-        <span className="text-sm font-black tracking-tight text-ink">Fluxo</span>
+        <span className="text-sm font-black tracking-tight text-ink">Stash</span>
       </Link>
 
       <nav className="flex flex-col gap-1 px-2 py-2">

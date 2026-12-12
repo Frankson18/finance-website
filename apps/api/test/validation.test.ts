@@ -6,7 +6,7 @@ import {
   settingsInputSchema,
   tokenSchema,
   transactionInputSchema,
-} from "@fluxo/shared";
+} from "@stash/shared";
 
 test("lançamento: rejeita valores não finitos (1e400 vira Infinity)", () => {
   const base = {

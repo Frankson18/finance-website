@@ -8,7 +8,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { CSRF_COOKIE, PublicUser } from "@fluxo/shared";
+import { CSRF_COOKIE, PublicUser } from "@stash/shared";
 import { api, UNAUTHORIZED_EVENT } from "./api";
 
 export interface RegisterResult {

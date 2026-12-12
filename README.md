@@ -1,4 +1,4 @@
-# Fluxo — finanças pessoais
+# Stash — finanças pessoais
 
 Monorepo com o app web (Next.js) e a API (Fastify + Prisma + PostgreSQL).
 
@@ -44,7 +44,7 @@ em hosts que bloqueiam portas SMTP (ex.: Render free). Configure em `apps/api/.e
 
 ```
 RESEND_API_KEY=re_...
-MAIL_FROM="Fluxo <no-reply@seudominio.com>"
+MAIL_FROM="Stash <no-reply@seudominio.com>"
 ```
 
 Crie a conta em https://resend.com, verifique seu domínio e use `MAIL_FROM` com esse
@@ -86,7 +86,7 @@ Abra `http://localhost:3000` e crie sua conta. O Next faz **proxy de `/api/*`** 
 - `npm run build` — build do web
 - `npm run stop` — para o que estiver nas portas 3000/3333
 - `npm run db:up` / `db:down` / `db:deploy` / `db:studio`
-- `npm run typecheck -w @fluxo/web` / `-w @fluxo/api`
+- `npm run typecheck -w @stash/web` / `-w @stash/api`
 - `npm run lint` — ESLint (flat config)
 - `npm test` — testes de validação (node:test + tsx)
 
@@ -117,12 +117,12 @@ Cloudflare na frente do domínio (opcional).
    - Auto-deploy **desligado**; copie o **Deploy Hook**.
    - O free dorme após 15 min (~1 min para acordar); para produção use o plano Starter (US$7).
 3. **Vercel (web)**
-   - Importe o repositório; env `API_PROXY_URL=https://fluxo-api.onrender.com` (e `NEXT_PUBLIC_CAPTCHA_SITEKEY` se usar captcha).
+   - Importe o repositório; env `API_PROXY_URL=https://stash-api.onrender.com` (e `NEXT_PUBLIC_CAPTCHA_SITEKEY` se usar captcha).
    - Deploy automático via integração Git.
 4. **Cloudflare (opcional)**: DNS + WAF; aponte o domínio para a Vercel.
 5. **Secrets do GitHub** (Settings → Secrets and variables → Actions):
    - `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `RENDER_DEPLOY_HOOK_URL`.
-6. **Fluxo**: PR → **CI** (typecheck, lint, testes, build). Merge na `main` → **Deploy** roda as migrations e dispara o Render; a Vercel publica o web.
+6. **Stash**: PR → **CI** (typecheck, lint, testes, build). Merge na `main` → **Deploy** roda as migrations e dispara o Render; a Vercel publica o web.
 
 ## CI/CD
 - `.github/workflows/ci.yml`:

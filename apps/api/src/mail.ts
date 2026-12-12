@@ -58,7 +58,7 @@ function layout(title: string, body: string, footer: string): string {
 <html lang="pt-BR">
   <body style="margin:0;padding:24px;background:#f4f5f7;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d1f23">
     <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;border:1px solid #e3e5e8">
-      <p style="margin:0 0 20px;font-size:18px;font-weight:800;letter-spacing:-0.02em">Fluxo</p>
+      <p style="margin:0 0 20px;font-size:18px;font-weight:800;letter-spacing:-0.02em">Stash</p>
       <h1 style="margin:0 0 12px;font-size:20px">${escapeHtml(title)}</h1>
       ${body}
       <p style="margin:24px 0 0;font-size:12px;color:#6b7280">${escapeHtml(footer)}</p>
@@ -76,11 +76,11 @@ export function verificationMail(to: string, name: string | null, link: string):
   const greeting = name ? `Olá, ${name}!` : "Olá!";
   return {
     to,
-    subject: "Confirme seu e-mail no Fluxo",
-    text: `${greeting}\n\nConfirme seu e-mail para ativar sua conta no Fluxo:\n${link}\n\nO link expira em 24 horas. Se você não criou a conta, ignore este e-mail.`,
+    subject: "Confirme seu e-mail no Stash",
+    text: `${greeting}\n\nConfirme seu e-mail para ativar sua conta no Stash:\n${link}\n\nO link expira em 24 horas. Se você não criou a conta, ignore este e-mail.`,
     html: layout(
       "Confirme seu e-mail",
-      `<p style="margin:0;font-size:14px;line-height:1.6">${escapeHtml(greeting)} Confirme seu e-mail para ativar sua conta no Fluxo.</p>${button(link, "Confirmar e-mail")}`,
+      `<p style="margin:0;font-size:14px;line-height:1.6">${escapeHtml(greeting)} Confirme seu e-mail para ativar sua conta no Stash.</p>${button(link, "Confirmar e-mail")}`,
       "O link expira em 24 horas. Se você não criou a conta, ignore este e-mail.",
     ),
   };
@@ -90,7 +90,7 @@ export function passwordResetMail(to: string, name: string | null, link: string)
   const greeting = name ? `Olá, ${name}!` : "Olá!";
   return {
     to,
-    subject: "Redefinir sua senha no Fluxo",
+    subject: "Redefinir sua senha no Stash",
     text: `${greeting}\n\nRecebemos um pedido para redefinir sua senha:\n${link}\n\nO link expira em 30 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail — sua senha continua a mesma.`,
     html: layout(
       "Redefinir senha",
@@ -104,7 +104,7 @@ export function accountLockedMail(to: string, name: string | null, minutes: numb
   const greeting = name ? `Olá, ${name}!` : "Olá!";
   return {
     to,
-    subject: "Bloqueio temporário de acesso no Fluxo",
+    subject: "Bloqueio temporário de acesso no Stash",
     text: `${greeting}\n\nDetectamos muitas tentativas de login sem sucesso na sua conta. Por segurança, o acesso por senha fica bloqueado por ${minutes} minutos.\n\nSe não foi você, redefina sua senha: ${env.webUrl}/esqueci-senha`,
     html: layout(
       "Acesso bloqueado temporariamente",

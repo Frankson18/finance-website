@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Check, Loader2, MailCheck, X } from "lucide-react";
-import { emailSchema, passwordIsValid, PASSWORD_RULES } from "@fluxo/shared";
+import { emailSchema, passwordIsValid, PASSWORD_RULES } from "@stash/shared";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { Button, Field, Input, cx } from "@/components/ui";
@@ -245,7 +245,7 @@ export default function RegisterPage() {
 
         <p className="text-center text-[11px] text-muted">
           Ao criar a conta você concorda com o uso dos seus dados apenas para
-          operar o Fluxo. Você pode excluir a conta quando quiser.
+          operar o Stash. Você pode excluir a conta quando quiser.
         </p>
       </form>
     </AuthCard>

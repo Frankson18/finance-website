@@ -16,7 +16,7 @@ import {
   settingsInputSchema,
   tagInputSchema,
   transactionInputSchema,
-} from "@fluxo/shared";
+} from "@stash/shared";
 import { decryptField, encryptField } from "../crypto.js";
 import { runAsUser } from "../rls.js";
 

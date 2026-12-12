@@ -102,8 +102,8 @@ export interface PublicUser {
  * ------------------------------------------------------------------ */
 const isProd = process.env.NODE_ENV === "production";
 
-export const AUTH_COOKIE = isProd ? "__Host-fluxo_token" : "fluxo_token";
-export const CSRF_COOKIE = isProd ? "__Host-fluxo_csrf" : "fluxo_csrf";
+export const AUTH_COOKIE = isProd ? "__Host-stash_token" : "stash_token";
+export const CSRF_COOKIE = isProd ? "__Host-stash_csrf" : "stash_csrf";
 
 /* ------------------------------------------------------------------ *
  * Limites

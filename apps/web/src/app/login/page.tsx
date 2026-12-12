@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Check, Loader2, MailCheck } from "lucide-react";
-import { emailSchema } from "@fluxo/shared";
+import { emailSchema } from "@stash/shared";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { Button, Field, Input, cx } from "@/components/ui";

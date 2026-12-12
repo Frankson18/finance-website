@@ -9,7 +9,7 @@ import {
   resetPasswordSchema,
   setPasswordSchema,
   verifyEmailSchema,
-} from "@fluxo/shared";
+} from "@stash/shared";
 import { prisma } from "../db.js";
 import { captchaEnabled, env, mailEnabled } from "../env.js";
 import { hashPassword, needsRehash, verifyPassword } from "../password.js";
@@ -130,7 +130,7 @@ function devLink(link: string): { devLink?: string } {
 export async function authRoutes(app: FastifyInstance) {
   // Hash usado quando o e-mail não existe: mantém o tempo de resposta parecido
   // com o de um usuário real (evita enumeração por timing).
-  const dummyHash = await hashPassword("fluxo-dummy-password");
+  const dummyHash = await hashPassword("stash-dummy-password");
 
   function signSession(user: { id: string; tokenVersion: number }) {
     return app.jwt.sign(

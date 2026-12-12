@@ -26,7 +26,7 @@ const webUrl = (process.env.WEB_URL ?? "http://localhost:3000").replace(/\/+$/, 
 
 export const env = {
   databaseUrl: process.env.DATABASE_URL ?? "",
-  jwtSecret: process.env.JWT_SECRET ?? "dev-fluxo-secret-change-me",
+  jwtSecret: process.env.JWT_SECRET ?? "dev-stash-secret-change-me",
   port: Number(process.env.PORT ?? 3333),
   host: process.env.HOST ?? "0.0.0.0",
   webUrl,
@@ -38,7 +38,7 @@ export const env = {
   encryptionKey: process.env.ENCRYPTION_KEY ?? "",
   encryptionKeyPrevious: process.env.ENCRYPTION_KEY_PREVIOUS ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",
-  mailFrom: process.env.MAIL_FROM ?? "Fluxo <onboarding@resend.dev>",
+  mailFrom: process.env.MAIL_FROM ?? "Stash <onboarding@resend.dev>",
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   isProd: process.env.NODE_ENV === "production",
   isDev: process.env.NODE_ENV === "development",
@@ -89,7 +89,7 @@ export function assertProductionSecrets() {
 
   if (env.trustProxy === false) {
     console.warn(
-      "[fluxo] TRUST_PROXY desligado: se a API estiver atrás do proxy do Next, todos os clientes compartilham o mesmo IP para rate limit.",
+      "[stash] TRUST_PROXY desligado: se a API estiver atrás do proxy do Next, todos os clientes compartilham o mesmo IP para rate limit.",
     );
   }
 

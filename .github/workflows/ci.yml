@@ -32,25 +32,25 @@ jobs:
         run: npm ci
 
       - name: Gerar Prisma Client
-        run: npm run prisma:generate -w @fluxo/api
+        run: npm run prisma:generate -w @stash/api
 
       - name: Typecheck API
-        run: npm run typecheck -w @fluxo/api
+        run: npm run typecheck -w @stash/api
 
       - name: Typecheck Web
-        run: npm run typecheck -w @fluxo/web
+        run: npm run typecheck -w @stash/web
 
       - name: Lint Web
-        run: npm run lint -w @fluxo/web
+        run: npm run lint -w @stash/web
 
       - name: Testes API
         run: npm test
 
       - name: Build API
-        run: npm run build -w @fluxo/api
+        run: npm run build -w @stash/api
 
       - name: Build Web
-        run: npm run build -w @fluxo/web
+        run: npm run build -w @stash/web
 
   migrate:
     name: Migrations (Neon)
@@ -74,7 +74,7 @@ jobs:
         run: npm ci
 
       - name: Gerar Prisma Client
-        run: npm run prisma:generate -w @fluxo/api
+        run: npm run prisma:generate -w @stash/api
 
       - name: Aplicar migrations
         if: env.DATABASE_URL != '' && env.DIRECT_URL != ''

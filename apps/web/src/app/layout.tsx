@@ -12,7 +12,7 @@ const dmSans = DM_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Fluxo — Finanças pessoais",
+  title: "Stash — Finanças pessoais",
   description:
     "Planilha de finanças para controlar entradas, saídas, diários, economias, cartões e o balanço futuro.",
 };
@@ -23,7 +23,7 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-const themeScript = `(function(){try{var t=localStorage.getItem('fluxo.theme');var d=(t==='light'||t==='dark')?t:(t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):'dark');document.documentElement.dataset.theme=d;}catch(e){document.documentElement.dataset.theme='dark';}})();`;
+const themeScript = `(function(){try{var t=localStorage.getItem('stash.theme');var d=(t==='light'||t==='dark')?t:(t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):'dark');document.documentElement.dataset.theme=d;}catch(e){document.documentElement.dataset.theme='dark';}})();`;
 
 export default async function RootLayout({
   children,

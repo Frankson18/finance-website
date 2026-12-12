@@ -16,7 +16,7 @@ import {
   Settings,
   Tag,
   Transaction,
-} from "@fluxo/shared";
+} from "@stash/shared";
 import { ApiError, api } from "./api";
 import { useAuth } from "./auth";
 import { makeId, seedState } from "./seed";

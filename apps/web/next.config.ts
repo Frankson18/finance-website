@@ -4,7 +4,7 @@ const API_PROXY_URL = process.env.API_PROXY_URL ?? "http://localhost:3333";
 const isProd = process.env.NODE_ENV === "production";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@fluxo/shared"],
+  transpilePackages: ["@stash/shared"],
   devIndicators: false,
   poweredByHeader: false,
   async rewrites() {

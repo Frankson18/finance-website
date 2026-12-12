@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Loader2, MailCheck } from "lucide-react";
-import { emailSchema } from "@fluxo/shared";
+import { emailSchema } from "@stash/shared";
 import { useAuth } from "@/lib/auth";
 import { Button, Field, Input } from "@/components/ui";
 import { AuthCard, AuthMessage } from "@/components/AuthCard";

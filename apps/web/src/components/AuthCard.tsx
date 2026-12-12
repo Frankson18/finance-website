@@ -19,9 +19,9 @@ export function AuthCard({
       <div className="w-full max-w-sm rounded-2xl border border-line bg-panel p-6">
         <Link href="/" className="mb-6 flex w-fit items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-sm font-black text-white">
-            F
+            S
           </span>
-          <span className="text-lg font-black tracking-tight">Fluxo</span>
+          <span className="text-lg font-black tracking-tight">Stash</span>
         </Link>
         <h1 className="text-xl font-bold">{title}</h1>
         {subtitle && <p className="mt-1 mb-5 text-sm text-muted">{subtitle}</p>}

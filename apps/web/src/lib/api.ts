@@ -1,8 +1,8 @@
-import { CSRF_COOKIE } from "@fluxo/shared";
+import { CSRF_COOKIE } from "@stash/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
-export const UNAUTHORIZED_EVENT = "fluxo:unauthorized";
+export const UNAUTHORIZED_EVENT = "stash:unauthorized";
 
 const MUTATING = ["POST", "PUT", "PATCH", "DELETE"];
 
