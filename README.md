@@ -116,6 +116,7 @@ Cloudflare na frente do domínio (opcional).
      `TRUST_PROXY=2`, `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `JWT_SECRET`, `ENCRYPTION_KEY`, `RESEND_API_KEY`, `MAIL_FROM`.
    - Auto-deploy **desligado**; copie o **Deploy Hook**.
    - O free dorme após 15 min (~1 min para acordar); para produção use o plano Starter (US$7).
+   - **Sem domínio verificado (teste):** use `MAIL_FROM=Stash <onboarding@resend.dev>` (a Resend só entrega no e-mail da conta) e, para liberar contas sem e-mail, defina `AUTO_VERIFY_EMAILS="*"` (ou uma lista) no Render. Em produção, prefira verificar um domínio.
 3. **Vercel (web)**
    - Importe o repositório e defina **Root Directory = `apps/web`** (framework Next.js); a Vercel instala as dependências do workspace na raiz.
    - Env `API_PROXY_URL=https://stash-api.onrender.com` (e `NEXT_PUBLIC_CAPTCHA_SITEKEY` se usar captcha).

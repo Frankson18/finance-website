@@ -11,7 +11,7 @@ import {
   verifyEmailSchema,
 } from "@stash/shared";
 import { prisma } from "../db.js";
-import { captchaEnabled, env, mailEnabled } from "../env.js";
+import { autoVerifiesEmail, captchaEnabled, env, mailEnabled } from "../env.js";
 import { hashPassword, needsRehash, verifyPassword } from "../password.js";
 import { AUTH_COOKIE, CSRF_COOKIE, SESSION_DAYS } from "../constants.js";
 import { consumeToken, issueToken, TOKEN_TYPE } from "../tokens.js";
@@ -213,6 +213,7 @@ export async function authRoutes(app: FastifyInstance) {
       }
 
       const userId = crypto.randomUUID();
+      const autoVerified = autoVerifiesEmail(email);
       try {
         await runAsUser(userId, (tx) =>
           tx.user.create({
@@ -221,7 +222,8 @@ export async function authRoutes(app: FastifyInstance) {
               email,
               name: name ?? null,
               passwordHash,
-              emailVerified: false,
+              emailVerified: autoVerified,
+              emailVerifiedAt: autoVerified ? new Date() : null,
               settings: {
                 create: {
                   openingBalance: 0,
@@ -235,6 +237,10 @@ export async function authRoutes(app: FastifyInstance) {
       } catch (err) {
         if ((err as { code?: string }).code !== "P2002") throw err;
         return reply.code(202).send({ ok: true });
+      }
+
+      if (autoVerified) {
+        return reply.code(202).send({ ok: true, verified: true });
       }
 
       const raw = await issueToken(userId, TOKEN_TYPE.emailVerify);
@@ -284,7 +290,13 @@ export async function authRoutes(app: FastifyInstance) {
       }
 
       if (!user.emailVerified) {
-        return reply.code(403).send({ error: "email_not_verified" });
+        if (!autoVerifiesEmail(user.email)) {
+          return reply.code(403).send({ error: "email_not_verified" });
+        }
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { emailVerified: true, emailVerifiedAt: new Date() },
+        });
       }
 
       const newHash = needsRehash(user.passwordHash)
@@ -434,12 +446,19 @@ export async function authRoutes(app: FastifyInstance) {
 
       let link: string | null = null;
       if (user && !user.emailVerified) {
-        const raw = await issueToken(user.id, TOKEN_TYPE.emailVerify);
-        link = webLink("/verificar-email", raw);
-        sendInBackground(
-          verificationMail(user.email, user.name, link),
-          request.log,
-        );
+        if (autoVerifiesEmail(user.email)) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { emailVerified: true, emailVerifiedAt: new Date() },
+          });
+        } else {
+          const raw = await issueToken(user.id, TOKEN_TYPE.emailVerify);
+          link = webLink("/verificar-email", raw);
+          sendInBackground(
+            verificationMail(user.email, user.name, link),
+            request.log,
+          );
+        }
       }
       // Resposta sempre igual, exista ou não a conta / já verificada.
       return reply
