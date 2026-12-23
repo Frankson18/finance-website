@@ -122,7 +122,8 @@ export function TransactionDialog({
   const repeatPreview = useMemo(() => {
     if (repeat.kind === "none" || form.id) return null;
     if (repeat.kind === "installment") {
-      const n = Math.max(2, Math.round(repeat.installments));
+      const n = repeat.installments;
+      if (!Number.isInteger(n) || n < 2 || n > 48) return null;
       return `${n}x de ${formatBRL(form.amount / n)} · ${formatBRL(
         form.amount,
       )} no total`;
@@ -137,10 +138,14 @@ export function TransactionDialog({
     return `${every}, ${duration} · ${formatBRL(form.amount)} por lançamento`;
   }, [repeat, form.amount, form.id]);
 
+  const installmentsValid =
+    Number.isInteger(repeat.installments) &&
+    repeat.installments >= 2 &&
+    repeat.installments <= 48;
   const valid =
     form.amount > 0 &&
     form.date &&
-    (form.id || repeat.kind !== "installment" || repeat.installments >= 2);
+    (form.id || repeat.kind !== "installment" || installmentsValid);
 
   function submit(keepOpen = false) {
     if (!valid) return;
@@ -262,6 +267,7 @@ export function TransactionDialog({
           {!form.id && (
             <Button
               variant="outline"
+              className="order-last w-full sm:order-none sm:w-auto"
               onClick={() => submit(true)}
               disabled={!valid}
             >
@@ -558,17 +564,23 @@ export function TransactionDialog({
                     type="number"
                     min={2}
                     max={48}
-                    value={repeat.installments}
-                    onChange={(e) =>
+                    value={repeat.installments === 0 ? "" : repeat.installments}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const parsed = raw === "" ? 0 : Number(raw);
                       setRepeat((r) => ({
                         ...r,
-                        installments: Number(e.target.value) || 2,
-                      }))
-                    }
+                        installments: Number.isFinite(parsed) ? parsed : 0,
+                      }));
+                    }}
                   />
                 </Field>
                 <div className="flex items-end pb-2 text-sm font-semibold text-ink">
-                  {repeatPreview}
+                  {repeatPreview ?? (
+                    <span className="text-xs font-normal text-muted">
+                      Informe entre 2 e 48 parcelas.
+                    </span>
+                  )}
                 </div>
               </div>
             )}
