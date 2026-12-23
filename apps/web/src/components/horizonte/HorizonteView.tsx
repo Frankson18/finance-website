@@ -54,7 +54,16 @@ export function HorizonteView() {
       .reduce((a, t) => a + t.amount, 0);
 
     const histTotals = history
-      .map((m) => sumTransactions(monthTransactions(state.transactions, monthKey(m))))
+      .map((m) =>
+        sumTransactions(
+          monthTransactions(
+            state.transactions,
+            monthKey(m),
+            undefined,
+            state.cards,
+          ),
+        ),
+      )
       .filter((t) => BUCKETS.some((b) => t[b] > 0));
     const divisor = Math.max(1, histTotals.length);
     const averages = histTotals.reduce((acc, t) => {
@@ -66,6 +75,7 @@ export function HorizonteView() {
       state.transactions,
       state.settings.openingBalance,
       toISODate(now),
+      state.cards,
     );
 
     const futureMonths = monthRange(now, Math.max(1, state.settings.horizonMonths));
@@ -73,7 +83,9 @@ export function HorizonteView() {
     let savedRunning = savedBefore;
     const rows = futureMonths.map((m) => {
       const key = monthKey(m);
-      const actual = sumTransactions(monthTransactions(state.transactions, key));
+      const actual = sumTransactions(
+        monthTransactions(state.transactions, key, undefined, state.cards),
+      );
       const hasActual = BUCKETS.some((b) => actual[b] > 0);
       const totals = hasActual ? actual : averages;
       const net = netOf(totals);
@@ -111,6 +123,7 @@ export function HorizonteView() {
     };
   }, [
     state.transactions,
+    state.cards,
     state.settings.openingBalance,
     state.settings.horizonMonths,
   ]);
