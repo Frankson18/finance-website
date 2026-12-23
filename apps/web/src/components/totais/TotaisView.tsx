@@ -35,10 +35,16 @@ export function TotaisView() {
       state.transactions,
       state.settings.openingBalance,
       toISODate(months[0]),
+      state.cards,
     );
     return months.map((m) => {
       const totals = sumTransactions(
-        monthTransactions(state.transactions, monthKey(m)),
+        monthTransactions(
+          state.transactions,
+          monthKey(m),
+          undefined,
+          state.cards,
+        ),
       );
       const net = netOf(totals);
       const closing = opening + net;
@@ -46,7 +52,7 @@ export function TotaisView() {
       opening = closing;
       return row;
     });
-  }, [months, state.transactions, state.settings.openingBalance]);
+  }, [months, state.transactions, state.settings.openingBalance, state.cards]);
 
   const sum = useMemo(() => {
     const totals = rows.reduce((acc, r) => {

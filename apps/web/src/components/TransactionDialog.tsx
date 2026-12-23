@@ -28,6 +28,7 @@ import {
   toISODate,
 } from "@/lib/date";
 import { formatBRL, plural } from "@/lib/format";
+import { cardMapOf, effectiveDate } from "@/lib/calc";
 import { Badge, Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
 import { MoneyInput } from "./MoneyInput";
 import { TransactionPrefill } from "./ui-context";
@@ -96,12 +97,17 @@ export function TransactionDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, prefill]);
 
+  const cardMap = useMemo(() => cardMapOf(state.cards), [state.cards]);
   const cellItems: Transaction[] = useMemo(() => {
     if (!prefill?.date || !prefill?.bucket || prefill?.id) return [];
     return state.transactions
-      .filter((t) => t.date === prefill.date && t.bucket === prefill.bucket)
+      .filter(
+        (t) =>
+          t.bucket === prefill.bucket &&
+          effectiveDate(t, cardMap) === prefill.date,
+      )
       .sort((a, b) => a.createdAt - b.createdAt);
-  }, [prefill, state.transactions]);
+  }, [prefill, state.transactions, cardMap]);
 
   const card = state.cards.find((c) => c.id === form.cardId);
   const invoiceHint = useMemo(() => {

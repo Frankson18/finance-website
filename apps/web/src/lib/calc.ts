@@ -36,6 +36,25 @@ export function netOf(totals: BucketTotals): number {
   );
 }
 
+export function cardMapOf(cards: readonly Card[]): Map<string, Card> {
+  return new Map(cards.map((card) => [card.id, card]));
+}
+
+/**
+ * Data em que a transação entra no saldo/planilha. Compras no cartão contam
+ * no dia do vencimento (pagamento) da fatura a que pertencem.
+ */
+export function effectiveDate(
+  t: Transaction,
+  cards: Map<string, Card>,
+): string {
+  if (t.bucket !== "cartao" || !t.cardId) return t.date;
+  const card = cards.get(t.cardId);
+  if (!card) return t.date;
+  const reference = invoiceReferenceDate(card, t.date);
+  return toISODate(invoiceDueDate(card, reference));
+}
+
 export function sumTransactions(transactions: Transaction[]): BucketTotals {
   const totals = emptyBucketTotals();
   for (const t of transactions) {
@@ -48,8 +67,12 @@ export function balanceBefore(
   transactions: Transaction[],
   openingBalance: number,
   isoExclusive: string,
+  cards: readonly Card[] = [],
 ): number {
-  const before = transactions.filter((t) => t.date < isoExclusive);
+  const map = cardMapOf(cards);
+  const before = transactions.filter(
+    (t) => effectiveDate(t, map) < isoExclusive,
+  );
   return round2(openingBalance + netOf(sumTransactions(before)));
 }
 
@@ -75,15 +98,17 @@ export function computeMonth(
   transactions: Transaction[],
   monthDate: Date,
   opening: number,
+  cards: readonly Card[] = [],
 ): MonthComputation {
   const key = format(monthDate, "yyyy-MM");
+  const cardMap = cardMapOf(cards);
   const byDate = new Map<string, Transaction[]>();
   for (const t of transactions) {
-    if (t.date.startsWith(key)) {
-      const list = byDate.get(t.date) ?? [];
-      list.push(t);
-      byDate.set(t.date, list);
-    }
+    const iso = effectiveDate(t, cardMap);
+    if (!iso.startsWith(key)) continue;
+    const list = byDate.get(iso) ?? [];
+    list.push(t);
+    byDate.set(iso, list);
   }
 
   let running = opening;
@@ -124,19 +149,32 @@ export function monthTransactions(
   transactions: Transaction[],
   key: string,
   bucket?: Bucket,
+  cards: readonly Card[] = [],
 ): Transaction[] {
+  const map = cardMapOf(cards);
   return transactions
-    .filter((t) => t.date.startsWith(key) && (!bucket || t.bucket === bucket))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .filter(
+      (t) =>
+        effectiveDate(t, map).startsWith(key) &&
+        (!bucket || t.bucket === bucket),
+    )
+    .sort(
+      (a, b) =>
+        effectiveDate(a, map).localeCompare(effectiveDate(b, map)) ||
+        a.date.localeCompare(b.date),
+    );
 }
 
 export function dayTransactions(
   transactions: Transaction[],
   iso: string,
   bucket?: Bucket,
+  cards: readonly Card[] = [],
 ): Transaction[] {
+  const map = cardMapOf(cards);
   return transactions.filter(
-    (t) => t.date === iso && (!bucket || t.bucket === bucket),
+    (t) =>
+      effectiveDate(t, map) === iso && (!bucket || t.bucket === bucket),
   );
 }
 
@@ -146,6 +184,31 @@ export interface CardInvoice {
   due: string;
   total: number;
   items: Transaction[];
+}
+
+function dayOfMonth(year: number, monthIndex: number, day: number): Date {
+  const last = new Date(year, monthIndex + 1, 0).getDate();
+  return new Date(
+    year,
+    monthIndex,
+    Math.min(Math.max(1, Math.round(day)), last),
+  );
+}
+
+export function invoiceClosingDate(card: Card, reference: Date): Date {
+  return dayOfMonth(
+    reference.getFullYear(),
+    reference.getMonth(),
+    card.closingDay,
+  );
+}
+
+export function invoiceDueDate(card: Card, reference: Date): Date {
+  return dayOfMonth(
+    reference.getFullYear(),
+    reference.getMonth() + 1,
+    card.dueDay,
+  );
 }
 
 export function invoiceReferenceDate(card: Card, purchaseISO: string): Date {
@@ -168,16 +231,8 @@ export function cardInvoice(
       invoiceReferenceDate(card, t.date).getTime() === reference.getTime(),
   );
   const total = round2(items.reduce((acc, t) => acc + t.amount, 0));
-  const closing = new Date(
-    reference.getFullYear(),
-    reference.getMonth(),
-    card.closingDay,
-  );
-  const due = new Date(
-    reference.getFullYear(),
-    reference.getMonth() + 1,
-    card.dueDay,
-  );
+  const closing = invoiceClosingDate(card, reference);
+  const due = invoiceDueDate(card, reference);
   return {
     key: format(reference, "yyyy-MM"),
     closing: toISODate(closing),
@@ -207,16 +262,24 @@ export function transactionsInRange(
   transactions: Transaction[],
   startISO: string,
   endISO: string,
+  cards: readonly Card[] = [],
 ): Transaction[] {
-  return transactions.filter((t) => t.date >= startISO && t.date <= endISO);
+  const map = cardMapOf(cards);
+  return transactions.filter((t) => {
+    const iso = effectiveDate(t, map);
+    return iso >= startISO && iso <= endISO;
+  });
 }
 
 export function monthlyTotals(
   transactions: Transaction[],
   keys: string[],
+  cards: readonly Card[] = [],
 ): { key: string; totals: BucketTotals; net: number }[] {
   return keys.map((key) => {
-    const totals = sumTransactions(monthTransactions(transactions, key));
+    const totals = sumTransactions(
+      monthTransactions(transactions, key, undefined, cards),
+    );
     return { key, totals, net: netOf(totals) };
   });
 }

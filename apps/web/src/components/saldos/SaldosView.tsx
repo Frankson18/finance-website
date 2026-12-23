@@ -90,13 +90,19 @@ export function SaldosView() {
       state.transactions,
       state.settings.openingBalance,
       toISODate(range[0]),
+      state.cards,
     );
     return range.map((date) => {
-      const comp = computeMonth(state.transactions, date, opening);
+      const comp = computeMonth(
+        state.transactions,
+        date,
+        opening,
+        state.cards,
+      );
       opening = comp.closing;
       return { date, comp };
     });
-  }, [months, state.transactions, state.settings.openingBalance]);
+  }, [months, state.transactions, state.settings.openingBalance, state.cards]);
 
   const computed = useMemo(() => computedExt.slice(1, -1), [computedExt]);
 
