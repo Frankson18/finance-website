@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Plus,
-  Wallet,
 } from "lucide-react";
 import { addMonths, startOfMonth } from "date-fns";
 import { useStore } from "@/lib/store";
@@ -45,7 +47,7 @@ export function SaldosView() {
   const [start, setStart] = useState(() => startOfMonth(new Date()));
   const [collapsed, setCollapsed] = useState<Set<Bucket>>(() => new Set());
   const [activeMonth, setActiveMonth] = useState(() => monthKey(new Date()));
-  const [mobileColumn, setMobileColumn] = useState<MobileColumn>("saldos");
+  const [mobileColumn, setMobileColumn] = useState<Bucket>("entradas");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [focusSignal, setFocusSignal] = useState(0);
 
@@ -78,18 +80,25 @@ export function SaldosView() {
 
   const months = useMemo(() => monthRange(start, 12), [start]);
 
-  const computed = useMemo(() => {
+  const computedExt = useMemo(() => {
+    const range = [
+      addMonths(months[0], -1),
+      ...months,
+      addMonths(months[months.length - 1], 1),
+    ];
     let opening = balanceBefore(
       state.transactions,
       state.settings.openingBalance,
-      toISODate(months[0]),
+      toISODate(range[0]),
     );
-    return months.map((date) => {
+    return range.map((date) => {
       const comp = computeMonth(state.transactions, date, opening);
       opening = comp.closing;
       return { date, comp };
     });
   }, [months, state.transactions, state.settings.openingBalance]);
+
+  const computed = useMemo(() => computedExt.slice(1, -1), [computedExt]);
 
   const toggleCollapse = (b: Bucket) =>
     setCollapsed((prev) => {
@@ -98,6 +107,21 @@ export function SaldosView() {
       else next.add(b);
       return next;
     });
+
+  const shiftMonth = (direction: 1 | -1) => {
+    const idx = months.findIndex((m) => monthKey(m) === activeMonth);
+    if (idx < 0) {
+      const target = addMonths(months[0], direction);
+      setActiveMonth(monthKey(target));
+      setStart(startOfMonth(target));
+      return;
+    }
+    setActiveMonth(monthKey(addMonths(months[idx], direction)));
+    const next = idx + direction;
+    if (next < 0 || next >= months.length) {
+      setStart((s) => addMonths(s, direction));
+    }
+  };
 
   const label = `${formatMonthShort(months[0])} - ${formatMonthShort(
     months[months.length - 1],
@@ -181,12 +205,15 @@ export function SaldosView() {
             <MobileMonths
               months={months.map((m) => m)}
               computed={computed}
+              prevComp={computedExt[0]}
+              nextComp={computedExt[computedExt.length - 1]}
               activeMonth={activeMonth}
               setActiveMonth={setActiveMonth}
               checked={checked}
               onToggleChecked={toggle}
               column={mobileColumn}
               setColumn={setMobileColumn}
+              onShiftMonth={shiftMonth}
             />
           </PageBody>
         </>
@@ -451,41 +478,411 @@ function MonthGrid({
   );
 }
 
-type MobileColumn = "saldos" | Bucket;
+function BucketPill({ bucket, open }: { bucket: Bucket; open?: boolean }) {
+  const Icon = BUCKET_ICONS[bucket];
+  const color = BUCKET_COLORS[bucket];
+  return (
+    <>
+      <span
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#0b0d10]"
+        style={{ background: color }}
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      <span>{BUCKET_LABELS[bucket]}</span>
+      <ChevronDown
+        className={cx(
+          "h-4 w-4 shrink-0 text-muted transition-transform",
+          open && "rotate-180",
+        )}
+      />
+    </>
+  );
+}
+
+function BucketSelect({
+  value,
+  onChange,
+}: {
+  value: Bucket;
+  onChange: (b: Bucket) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="flex h-9 items-center gap-2 rounded-full border border-line bg-raised pr-2.5 pl-2 text-sm font-bold text-ink transition-colors hover:bg-raised-2"
+      >
+        <BucketPill bucket={value} open={open} />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Categoria"
+          className="absolute top-full left-0 z-30 mt-2 w-48 rounded-xl border border-line bg-panel p-1.5 shadow-xl"
+        >
+          {BUCKETS.map((b) => {
+            const OptionIcon = BUCKET_ICONS[b];
+            const optionColor = BUCKET_COLORS[b];
+            const active = b === value;
+            return (
+              <button
+                key={b}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  onChange(b);
+                  setOpen(false);
+                }}
+                className={cx(
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold",
+                  active
+                    ? "bg-brand/15 text-ink"
+                    : "text-muted hover:bg-raised hover:text-ink",
+                )}
+              >
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#0b0d10]"
+                  style={{ background: optionColor }}
+                >
+                  <OptionIcon className="h-3.5 w-3.5" />
+                </span>
+                {BUCKET_LABELS[b]}
+                {active && <Check className="ml-auto h-4 w-4 text-brand" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MobileGridHeader({
+  column,
+  onColumnChange,
+}: {
+  column: Bucket;
+  onColumnChange?: (bucket: Bucket) => void;
+}) {
+  return (
+    <div className="flex items-stretch border-b border-line-soft">
+      <div className="flex w-12 shrink-0 items-center justify-center text-[11px] font-bold tracking-wide text-muted uppercase">
+        dia
+      </div>
+      <div className="flex min-w-0 flex-1 items-center px-3 py-2">
+        {onColumnChange ? (
+          <BucketSelect value={column} onChange={onColumnChange} />
+        ) : (
+          <div className="flex h-9 items-center gap-2 rounded-full border border-line bg-raised pr-2.5 pl-2 text-sm font-bold text-ink">
+            <BucketPill bucket={column} />
+          </div>
+        )}
+      </div>
+      <div className="flex w-[42%] shrink-0 items-center justify-end px-3 text-[11px] font-bold tracking-wide text-muted uppercase">
+        saldos
+      </div>
+    </div>
+  );
+}
+
+function MobileRows({
+  data,
+  column,
+  checked,
+  onToggleChecked,
+  onOpen,
+}: {
+  data: { date: Date; comp: MonthComputation };
+  column: Bucket;
+  checked: Set<string>;
+  onToggleChecked: (iso: string) => void;
+  onOpen: (prefill: { date: string; bucket: Bucket }) => void;
+}) {
+  const today = todayISO();
+  const color = BUCKET_COLORS[column];
+  const Icon = BUCKET_ICONS[column];
+  return (
+    <>
+      {data.comp.days.map((day) => {
+        const isToday = day.date === today;
+        const value = day[column];
+        const hasValue = value !== 0;
+        const saldoBg = saldoColor(day.saldo);
+        return (
+          <div
+            key={day.date}
+            id={`mday-${day.date}`}
+            className={cx(
+              "flex min-h-12 border-b border-line-soft",
+              isToday && "bg-brand/[0.06]",
+            )}
+          >
+            <button
+              onClick={() => onToggleChecked(day.date)}
+              aria-label={`Marcar check-in do dia ${day.day}`}
+              className={cx(
+                "relative flex w-12 shrink-0 items-center justify-center border-r border-line-soft text-sm font-medium",
+                isToday ? "text-brand" : "text-muted",
+              )}
+            >
+              {day.day}
+              {checked.has(day.date) && (
+                <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-green-bright" />
+              )}
+            </button>
+            <button
+              onClick={() => onOpen({ date: day.date, bucket: column })}
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-right"
+            >
+              <span
+                className={cx(
+                  "flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
+                  hasValue ? "text-[#0b0d10]" : "bg-raised-2 text-dim",
+                )}
+                style={hasValue ? { background: color } : undefined}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {day.counts[column] > 1 && (
+                  <span className="rounded bg-raised-2 px-1.5 py-0.5 text-[10px] font-bold text-muted">
+                    {day.counts[column]}×
+                  </span>
+                )}
+                <span
+                  className={cx(
+                    "truncate text-sm font-semibold tabular-nums",
+                    hasValue ? "text-ink" : "text-dim",
+                  )}
+                >
+                  {formatBRL(value)}
+                </span>
+              </span>
+            </button>
+            <div
+              className="flex w-[42%] shrink-0 items-center justify-end px-3 text-sm font-bold tabular-nums text-white"
+              style={{ background: saldoBg }}
+            >
+              {formatBRL(day.saldo)}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
 
 function MobileMonths({
   months,
   computed,
+  prevComp,
+  nextComp,
   activeMonth,
   setActiveMonth,
   checked,
   onToggleChecked,
   column,
   setColumn,
+  onShiftMonth,
 }: {
   months: Date[];
   computed: { date: Date; comp: MonthComputation }[];
+  prevComp: { date: Date; comp: MonthComputation };
+  nextComp: { date: Date; comp: MonthComputation };
   activeMonth: string;
   setActiveMonth: (key: string) => void;
   checked: Set<string>;
   onToggleChecked: (iso: string) => void;
-  column: MobileColumn;
-  setColumn: (c: MobileColumn) => void;
+  column: Bucket;
+  setColumn: (c: Bucket) => void;
+  onShiftMonth: (direction: 1 | -1) => void;
 }) {
   const { openTransactionDialog } = useUI();
-  const active = computed.find((c) => c.comp.key === activeMonth) ?? computed[0];
-  const today = todayISO();
-  const columns: MobileColumn[] = ["saldos", ...BUCKETS];
+  const foundIdx = computed.findIndex((c) => c.comp.key === activeMonth);
+  const idx = foundIdx >= 0 ? foundIdx : 0;
+  const active = computed[idx] ?? computed[0];
+  const prevMonth = idx > 0 ? computed[idx - 1] : prevComp;
+  const nextMonth = idx + 1 < computed.length ? computed[idx + 1] : nextComp;
+  const pillsRef = useRef<HTMLDivElement>(null);
+  const dragStart = useRef<{
+    x: number;
+    y: number;
+    pointerId: number;
+    width: number;
+    axis: "x" | "y" | null;
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const timers = useRef<number[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [animate, setAnimate] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [neighborSide, setNeighborSide] = useState<"prev" | "next" | null>(
+    null,
+  );
+
+  useEffect(() => {
+    return () => {
+      for (const id of timers.current) window.clearTimeout(id);
+      timers.current = [];
+    };
+  }, []);
+
+  function after(ms: number, fn: () => void) {
+    const id = window.setTimeout(fn, ms);
+    timers.current.push(id);
+  }
+
+  useEffect(() => {
+    const container = pillsRef.current;
+    const el = container?.querySelector<HTMLElement>("[data-active='true']");
+    if (!container || !el) return;
+    const box = container.getBoundingClientRect();
+    const pill = el.getBoundingClientRect();
+    const delta =
+      pill.left + pill.width / 2 - (box.left + box.width / 2);
+    container.scrollTo({
+      left: container.scrollLeft + delta,
+      behavior: "smooth",
+    });
+  }, [activeMonth, months]);
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (busy) return;
+    if (!event.isPrimary || event.button !== 0) return;
+    if ((event.target as Element).closest('[role="listbox"]')) {
+      dragStart.current = null;
+      return;
+    }
+    suppressClick.current = false;
+    setAnimate(false);
+    setOffset(0);
+    setNeighborSide(null);
+    dragStart.current = {
+      x: event.clientX,
+      y: event.clientY,
+      pointerId: event.pointerId,
+      width: event.currentTarget.clientWidth,
+      axis: null,
+    };
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = dragStart.current;
+    if (!start || start.pointerId !== event.pointerId || busy) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      start.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    }
+    if (start.axis !== "x") return;
+    setOffset(dx);
+    setNeighborSide(dx === 0 ? null : dx < 0 ? "next" : "prev");
+  }
+
+  function snapBack(side: "prev" | "next" | null) {
+    setAnimate(true);
+    setOffset(0);
+    if (side) {
+      after(220, () => setNeighborSide((s) => (s === side ? null : s)));
+    }
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = dragStart.current;
+    dragStart.current = null;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const width = start.width || event.currentTarget.clientWidth || 320;
+
+    if (
+      start.axis !== "x" ||
+      Math.abs(dx) < 50 ||
+      Math.abs(dx) < Math.abs(dy) * 1.5
+    ) {
+      if (start.axis === "x") {
+        suppressClick.current = true;
+      }
+      snapBack(neighborSide);
+      return;
+    }
+
+    suppressClick.current = true;
+    setBusy(true);
+    const direction: 1 | -1 = dx < 0 ? 1 : -1;
+    setNeighborSide(direction === 1 ? "next" : "prev");
+    setAnimate(true);
+    setOffset(direction === 1 ? -width : width);
+    after(220, () => {
+      onShiftMonth(direction);
+      setAnimate(false);
+      setOffset(0);
+      setNeighborSide(null);
+      setBusy(false);
+    });
+  }
+
+  function handlePointerCancel() {
+    dragStart.current = null;
+    snapBack(neighborSide);
+  }
+
+  function handleClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!busy && !suppressClick.current) return;
+    suppressClick.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  const neighbor =
+    neighborSide === "next"
+      ? nextMonth
+      : neighborSide === "prev"
+        ? prevMonth
+        : null;
+  const neighborTransform = `translateX(calc(${
+    neighborSide === "next" ? "100%" : "-100%"
+  } ${offset < 0 ? "-" : "+"} ${Math.abs(offset)}px))`;
 
   return (
     <div className="flex flex-col">
-      <div className="no-scrollbar flex gap-2 overflow-x-auto px-3 py-3">
+      <div
+        ref={pillsRef}
+        className="no-scrollbar flex gap-2 overflow-x-auto px-3 py-3"
+      >
         {months.map((m) => {
           const key = monthKey(m);
           const isActive = key === activeMonth;
           return (
             <button
               key={key}
+              data-active={isActive ? "true" : undefined}
               onClick={() => setActiveMonth(key)}
               className={cx(
                 "shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap",
@@ -500,132 +897,67 @@ function MobileMonths({
         })}
       </div>
 
-      <div className="no-scrollbar flex gap-2 overflow-x-auto px-3 pb-3">
-        {columns.map((col) => {
-          const isActive = column === col;
-          const Icon = col === "saldos" ? Wallet : BUCKET_ICONS[col];
-          const color = col === "saldos" ? "#3b82f6" : BUCKET_COLORS[col];
-          return (
-            <button
-              key={col}
-              onClick={() => setColumn(col)}
-              className={cx(
-                "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap",
-                isActive
-                  ? "border-transparent bg-brand text-white"
-                  : "border-line text-muted",
-              )}
-            >
-              <Icon
-                className="h-3.5 w-3.5"
-                style={{ color: isActive ? "#ffffff" : color }}
-              />
-              {col === "saldos" ? "saldos" : BUCKET_LABELS[col]}
-            </button>
-          );
-        })}
-      </div>
-
       <div className="border-t border-line">
-        <div className="flex h-9 items-center px-3 text-[11px] font-bold tracking-wide text-muted uppercase">
-          <span className="w-12">dia</span>
-          <span className="flex-1 text-right">
-            {column === "saldos" ? "saldos" : BUCKET_LABELS[column]}
-          </span>
-        </div>
-        {active.comp.days.map((day) => {
-          const isToday = day.date === today;
-          const bucket = column === "saldos" ? null : column;
-          const value = bucket ? day[bucket] : day.saldo;
-          const color = saldoColor(day.saldo);
-          return (
+        <div className="overflow-x-clip">
+          <div
+            className="relative select-none"
+            style={{ touchAction: "pan-y" }}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            onClickCapture={handleClickCapture}
+          >
             <div
-              key={day.date}
-              id={`mday-${day.date}`}
-              className={cx(
-                "flex min-h-12 border-b border-line-soft",
-                isToday && "bg-brand/[0.06]",
-              )}
+              style={{
+                transform: `translateX(${offset}px)`,
+                transition: animate
+                  ? "transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)"
+                  : "none",
+                willChange: "transform",
+              }}
             >
-              <button
-                onClick={() => onToggleChecked(day.date)}
-                aria-label={`Marcar check-in do dia ${day.day}`}
-                className={cx(
-                  "relative flex w-12 shrink-0 items-center justify-center border-r border-line-soft text-sm font-medium",
-                  isToday ? "text-brand" : "text-muted",
-                )}
-              >
-                {day.day}
-                {checked.has(day.date) && (
-                  <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-green-bright" />
-                )}
-              </button>
-              <button
-                onClick={() =>
-                  openTransactionDialog({
-                    date: day.date,
-                    bucket: bucket ?? "saidas",
-                  })
-                }
-                className="flex flex-1 items-center justify-end px-3 py-2 text-right"
-              >
-                {column === "saldos" ? (
-                  <span
-                    className="w-full rounded-lg py-2.5 pr-3 text-right text-sm font-bold tabular-nums text-white"
-                    style={{ background: color }}
-                  >
-                    {formatBRL(day.saldo)}
-                  </span>
-                ) : (
-                  <span className="flex flex-col items-end gap-0.5">
-                    <span className="flex items-center gap-1.5">
-                      {bucket && day.counts[bucket] > 1 && (
-                        <span className="rounded bg-raised-2 px-1.5 py-0.5 text-[10px] font-bold text-muted">
-                          {day.counts[bucket]}×
-                        </span>
-                      )}
-                      <span
-                        className={cx(
-                          "text-sm font-semibold tabular-nums",
-                          value > 0 ? "text-ink" : "text-dim",
-                        )}
-                      >
-                        {formatBRL(value)}
-                      </span>
-                    </span>
-                    <span
-                      className="flex items-center gap-1 text-[10px] font-bold"
-                      style={{ color }}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ background: color }}
-                      />
-                      saldo {formatBRL(day.saldo)}
-                    </span>
-                  </span>
-                )}
-              </button>
+              <MobileGridHeader column={column} onColumnChange={setColumn} />
+              <MobileRows
+                data={active}
+                column={column}
+                checked={checked}
+                onToggleChecked={onToggleChecked}
+                onOpen={openTransactionDialog}
+              />
             </div>
-          );
-        })}
+
+            {neighbor && (
+              <div
+                aria-hidden="true"
+                inert={true}
+                className="pointer-events-none absolute top-0 left-0 w-full"
+                style={{
+                  transform: neighborTransform,
+                  transition: animate
+                    ? "transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)"
+                    : "none",
+                  willChange: "transform",
+                }}
+              >
+                <MobileGridHeader column={column} />
+                <MobileRows
+                  data={neighbor}
+                  column={column}
+                  checked={checked}
+                  onToggleChecked={onToggleChecked}
+                  onOpen={openTransactionDialog}
+                />
+              </div>
+            )}
+          </div>
+        </div>
         <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-line-soft bg-panel px-3 py-3">
           <span className="text-xs font-bold text-muted">
-            {column === "saldos"
-              ? `saldo final de ${formatMonthLong(active.date)}`
-              : `total de ${BUCKET_LABELS[column]}`}
+            {`total de ${BUCKET_LABELS[column]}`}
           </span>
-          <span
-            className="text-sm font-bold tabular-nums"
-            style={
-              column === "saldos" ? { color: saldoColor(active.comp.closing) } : undefined
-            }
-          >
-            {formatBRL(
-              column === "saldos"
-                ? active.comp.closing
-                : active.comp.totals[column],
-            )}
+          <span className="text-sm font-bold tabular-nums">
+            {formatBRL(active.comp.totals[column])}
           </span>
         </div>
       </div>
