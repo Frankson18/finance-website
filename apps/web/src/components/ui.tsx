@@ -41,7 +41,7 @@ export function Button({
     <button
       {...props}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-semibold transition-colors focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
         buttonVariants[variant],
         buttonSizes[size],
         className,
@@ -240,7 +240,7 @@ export function Modal({
           {children}
         </div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-line-soft px-5 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft px-5 py-4">
             {footer}
           </div>
         )}
